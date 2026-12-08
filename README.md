@@ -1,0 +1,37 @@
+CALIFORNIA WILDFIRE ATLAS — QUICK START
+
+This package includes a SQLite database with 13,892 California fire-perimeter records from 1976–2025 and county boundaries. The app has no CSV uploader and does not require a separate database upload.
+
+RUN IN VS CODE
+1. Extract the ZIP.
+2. In VS Code, choose File > Open Folder and select the extracted California_Wildfire_Atlas folder (the one containing wildfire_dashboard.py and requirements.txt).
+3. Choose Terminal > New Terminal.
+4. Install packages: python -m pip install -r requirements.txt
+5. Start the app: python -m streamlit run wildfire_dashboard.py
+
+WINDOWS ALTERNATIVE
+Double-click run_app.bat in the extracted folder. It installs the dependencies and starts Streamlit.
+
+The SQLite database must stay at data/california_wildfires_1976_2025.sqlite, and the county boundary file must stay at data/california_counties.geojson. Keep the data folder beside the app file.
+
+FEATURES
+- 50-year CAL FIRE/FRAP perimeter database, local and bundled as SQLite
+- Interactive fire map with filters, charts, and searchable records
+- County-by-month recurrence percentage map for upcoming calendar months, with a color legend and click-to-select county statistics
+- Long-term / recent 10-year comparison and rising/falling county trend indicators
+- Rolling five-year Brier-score backtest compared with a statewide seasonal baseline
+- Annual perimeter-count and mapped-acreage trend projection for up to 10 years
+
+COUNTY RISK METHOD AND LIMITS
+For each county and calendar month, the risk tab estimates the historical frequency of at least one recorded perimeter centroid in that county-month-year. It smooths the 50-year and latest 10-year rates toward the statewide monthly average, then combines the long-term rate (65%) and recent rate (35%). It displays a percentage, years with a recorded event, and the recent rate change. The Brier score is lower-is-better and comes from an expanding-window test over the last five complete record years.
+
+These percentages describe the recurrence of qualifying mapped-perimeter records, not the probability of every wildfire ignition. Records without an alarm date cannot contribute to month-specific calculations. The model has no future weather, wind, drought, fuel moisture, suppression, or land-use inputs. It is for classroom analysis and is not an operational forecast or emergency guidance.
+
+The fire records come from CAL FIRE's Fire and Resource Assessment Program (FRAP) California Fire Perimeters Feature Service. The county outlines come from the U.S. Census Bureau TIGERweb State/County layer. Fire map points are perimeter centroids, not ignition locations. CAL FIRE notes the perimeter database can be incomplete, generalized, and subject to thresholds that vary across agencies and time.
+
+Official sources:
+CAL FIRE FRAP: https://www.fire.ca.gov/what-we-do/fire-resource-assessment-program/fire-perimeters
+CAL FIRE feature service: https://services.arcgis.com/V6ZHFr6zdgNZuVG0/ArcGIS/rest/services/California_Fire_Perimeters/FeatureServer/0
+Census TIGERweb counties: https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer/1
+
+The optional build_database.py refreshes both official source datasets; an internet connection is required.
