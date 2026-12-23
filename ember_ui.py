@@ -400,7 +400,7 @@ def select_site(name,y,x,value=0,matched=False,rounded=False):
 
 def portfolio_table(sites):
     results=[analyze(p) for p in sites]
-    t=pd.DataFrame([{"Property":p["name"],"Location":location_label(p),"Scope":"USFS · 5 mi" if p.get("nearby") else "CA · County","Zone":p["zone"],"Nearby years":p["local"],p["month"]+" frequency":p["risk"],"Peak":p["peak"],"Nearest station (mi)":round(p["miles"],1),"Building ($)":p["value"] or None,"Value basis":p.get("valuation",{}).get("basis","User or demo") if p["value"] else "Pending","Last sale ($)":p.get("valuation",{}).get("sale"),"Residential estimate ($)":p.get("valuation",{}).get("market"),"Scenario ($)":p["loss"] if p["value"] else None} for p in results])
+    t=pd.DataFrame([{"Property":p["name"],"Location":location_label(p),"Scope":"USFS · 5 mi" if p.get("nearby") else "CA · County","Zone":p["zone"],"Nearby years with records":p["years"],"Nearby historical frequency":p["local"],"Selected month":p["month"],"Historical frequency":p["risk"],"Peak":p["peak"],"Nearest station (mi)":round(p["miles"],1),"Building ($)":p["value"] or None,"Value basis":p.get("valuation",{}).get("basis","User or demo") if p["value"] else "Pending","Last sale ($)":p.get("valuation",{}).get("sale"),"Residential estimate ($)":p.get("valuation",{}).get("market"),"Scenario ($)":p["loss"] if p["value"] else None} for p in results])
     t["History basis"] = ["USFS reported origins within 5 mi, 1992–2024" if p.get("nearby") else "CAL FIRE county perimeter centers, 1976–2025" for p in results]
     t["Scenario basis"] = "Assumed damage fraction × building value; not expected loss"
     st.caption("Historical frequencies are not property damage probabilities. History methods are not directly comparable.")
@@ -408,7 +408,7 @@ def portfolio_table(sites):
     export = t.copy()
     for col in export.select_dtypes(include=["object","string"]).columns:
         export[col] = export[col].map(lambda v: "'" + v if isinstance(v,str) and v.lstrip().startswith(("=", "+", "-", "@")) else v)
-    st.download_button("Export portfolio screening CSV", export.to_csv(index=False).encode("utf-8"), "emberatlas_portfolio.csv", "text/csv", key="portfolio_export_"+str(uuid.uuid4()))
+    st.download_button("Export portfolio screening CSV", export.to_csv(index=False).encode("utf-8"), "emberatlas_portfolio.csv", "text/csv", key="portfolio_export")
     return results
 
 def portfolio(compare=False):
