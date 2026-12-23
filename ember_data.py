@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 import math
+from us_registry import STATES
 import requests
 import numpy as np
 import pandas as pd
@@ -27,20 +28,29 @@ def retrieve(url, params=None, binary=False):
 
 def lookup(address):
     data=retrieve(CENSUS,dict(address=address,benchmark="Public_AR_Current",vintage="Current_Current",format="json"))
-    return [(m["matchedAddress"],m["coordinates"]["y"],m["coordinates"]["x"]) for m in data["result"]["addressMatches"] if m["addressComponents"]["state"]=="CA"]
+    return [(m["matchedAddress"],m["coordinates"]["y"],m["coordinates"]["x"]) for m in data["result"]["addressMatches"] if m["addressComponents"]["state"] in STATES]
 
 def distance(lat,lon,y,x):
     v=np.sin(np.radians(y-lat)/2)**2+np.cos(np.radians(lat))*np.cos(np.radians(y))*np.sin(np.radians(x-lon)/2)**2
     return 7917.52*np.arcsin(np.sqrt(np.clip(v,0,1)))
 
 def incidents():
-    params=dict(where="POOState='US-CA' AND IncidentTypeCategory='WF' AND FireOutDateTime IS NULL",outFields="UniqueFireIdentifier,IncidentName,POOCounty,IncidentSize,PercentContained,ModifiedOnDateTime_dt",outSR=4326,f="json")
-    data=retrieve(FIRE+"/query",params)
+    params=dict(where="POOState LIKE 'US-%' AND IncidentTypeCategory='WF' AND FireOutDateTime IS NULL",outFields="UniqueFireIdentifier,IncidentName,POOState,POOCounty,IncidentSize,PercentContained,ModifiedOnDateTime_dt",outSR=4326,f="json",orderByFields="UniqueFireIdentifier",resultRecordCount=1000)
+    records=[]
+    for i in range(25):
+        r=requests.get(FIRE+"/query",params=dict(params,resultOffset=i*1000),timeout=(6,25))
+        r.raise_for_status()
+        data=r.json()
+        if "features" not in data:raise ValueError("Unavailable incident feed")
+        records.extend(data["features"])
+        if not data.get("exceededTransferLimit"):break
+    else:raise ValueError("Incomplete incident feed")
     out=[]
-    for item in data["features"]:
+    for item in records:
+        if not item.get("geometry") or item["attributes"]["POOState"][3:] not in STATES:continue
         a=item["attributes"]
         g=item["geometry"]
-        out.append(dict(id=a["UniqueFireIdentifier"],name=a["IncidentName"] or "Unnamed",county=a["POOCounty"],lat=g["y"],lon=g["x"],acres=a["IncidentSize"],contained=a["PercentContained"],updated=str(pd.to_datetime(a["ModifiedOnDateTime_dt"],unit="ms",utc=True))))
+        out.append(dict(id=a["UniqueFireIdentifier"],name=a["IncidentName"] or "Unnamed",state=a["POOState"][3:],county=a["POOCounty"],lat=g["y"],lon=g["x"],acres=a["IncidentSize"],contained=a["PercentContained"],updated=str(pd.to_datetime(a["ModifiedOnDateTime_dt"],unit="ms",utc=True))))
     return out, datetime.now(timezone.utc).strftime("%b %d, %H:%M UTC")
 
 def spatial(url,y,x,fields):
@@ -98,8 +108,10 @@ def land(y,x):
         raise ValueError()
     return {k:f"{sum(c in palette for c in colors)/len(colors):.0%}" for k,palette in classes.items()}
 
-def enrich(y,x):
-    jobs=[hazard,terrain,weather,land,drought]
+def enrich(y,x,state="CA"):
+    jobs=[terrain,weather,drought]
+    if state not in ("AK","HI"):jobs.append(land)
+    if state=="CA":jobs.append(hazard)
     result={"Checked":datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
     with ThreadPoolExecutor(5) as pool:
         futures={fn:pool.submit(fn,y,x) for fn in jobs}

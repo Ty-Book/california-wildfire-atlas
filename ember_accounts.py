@@ -100,7 +100,7 @@ def monitor():
                         continue
                     msg=EmailMessage()
                     msg["To"],msg["From"],msg["Subject"]=email,os.environ["SMTP_FROM"],"EmberAtlas | Nearby wildfire record"
-                    msg.set_content(f"{site['name']} • {e['name']} is listed {miles:.1f} miles away in NIFC records checked {stamp}. This distance is to a reported point. Data may be delayed. Follow official local alerts and evacuation instructions. https://www.fire.ca.gov/incidents\nManage alerts at "+os.environ["APP_URL"])
+                    msg.set_content(f"{site['name']} • {e['name']} is listed {miles:.1f} miles away in NIFC records checked {stamp}. This distance is to a reported point. Data may be delayed. Follow official local alerts and evacuation instructions. https://www.ready.gov/wildfires\nManage alerts at "+os.environ["APP_URL"])
                     with smtplib.SMTP_SSL(os.environ["SMTP_HOST"],int(os.getenv("SMTP_PORT","465")),timeout=15,context=ssl.create_default_context()) as smtp:
                         smtp.login(os.environ["SMTP_USER"],os.environ["SMTP_PASSWORD"])
                         smtp.send_message(msg)

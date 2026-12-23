@@ -19,22 +19,26 @@ def report(p):
         for i,t in enumerate(rows[:lines]):
             if i==lines-1 and len(rows)>lines:t=t[:-4]+"..."
             c.drawString(x,y-i*(size+3),t)
+    national=bool(p.get("nearby"))
+    where=p.get("place",p["county"]+" County, CA")
     def top(page):
         box(0,664,612,128,navy);box(0,660,612,4,orange)
         label(40,757,"EMBERATLAS   /   PROPERTY INTELLIGENCE",10,True,orange)
         label(471,757,date.today().isoformat(),10,False,"#ffffff")
         label(40,712,p["name"],19,True,"#ffffff",530)
-        label(40,684,f"{p['county']} County, CA     /     {p['lat']:.5f}, {p['lon']:.5f}     /     {p['month']}",10,False,"#cbdce3")
+        label(40,684,f"{where}     /     {p['lat']:.5f}, {p['lon']:.5f}     /     {p['month']}",10,False,"#cbdce3")
         box(40,46,532,1,"#cedce1")
-        label(40,26,"CALIFORNIA    /    Screening only. Verify site and mapped boundaries.",9,False,gray)
+        label(40,26,"UNITED STATES   /    Screening only. Verify site and mapped boundaries.",9,False,gray)
         label(525,26,f"0{page} / 02",9,True)
     top(1)
-    for i,(key,v) in enumerate([("MAPPED HAZARD",p["zone"]),("5-MILE HISTORY",p["local"]),("COUNTY MONTH",p["risk"])]):
+    for i,(key,v) in enumerate([("FEMA COUNTY" if national else "MAPPED HAZARD",p["zone"]),("5-MILE HISTORY",p["local"]),("5-MILE MONTH" if national else "COUNTY MONTH",p["risk"])]):
         x=40+180*i
-        box(x,565,171,69,"#eaf3f1");label(x+10,612,key,9,True,teal);label(x+10,582,v,16,True,navy,155)
+        box(x,565,171,69,"#eaf3f1");label(x+10,612,key,9,True,teal);label(x+10,582,v,12 if len(v)>14 else 16,True,navy,155)
     label(40,533,"When fires have occurred",16,True)
-    label(40,510,f"{p['years']} of 50 years had a fire center within five miles. {p['fires']} mapped fires in total. Latest year: {p['latest']}.",10,False,gray)
-    label(40,482,"County monthly recurrence estimate   /   1976–2025",10,True)
+    if national:
+        label(40,510,f"{p['years']} of 33 years had nearby wildfire origins. Fires within five miles: {p['fires']}. Latest year: {p['latest']}." if p['curve'] else "US fire history unavailable. No frequency estimate can be made.",10,False,gray)
+    else:label(40,510,f"{p['years']} of 50 years had a fire center within five miles. {p['fires']} mapped fires in total. Latest year: {p['latest']}.",10,False,gray)
+    label(40,482,"Years with nearby wildfire origins by month   /   1992–2024" if national else "County monthly recurrence estimate   /   1976–2025",10,True)
     for i,v in enumerate(p["curve"]):
         x=43+44*i
         h=max(1,v*1.03)
@@ -55,7 +59,7 @@ def report(p):
     label(40,209,"Nearest mapped station",13,True)
     label(40,190,f"{p['station']}   /   {p['miles']:.1f} mi straight-line distance. Travel time and availability unknown.",10,False,gray,520,2)
     label(40,148,"How to read these estimates",12,True)
-    label(40,128,"County percentages estimate at least one recorded wildfire perimeter center in that county in the selected month. The Atlas combines 50 years (65%) with the latest 10 years (35%), smoothed toward the statewide average. Nearby history is the share of years with a center within five miles. Neither estimates the chance of a property burning. Perimeter centers may lie outside burned areas.",10,False,gray,530,5)
+    label(40,128,"US Forest Service fire occurrence records, 1992–2024. The nearby percentages measure how often at least one fire started within five miles in the indicated month or year. Coverage and point accuracy vary. FEMA county wildfire ratings describe relative area risk. Neither measure predicts building damage." if national else "County percentages estimate at least one recorded wildfire perimeter center in that county in the selected month. The Atlas combines 50 years (65%) with the latest 10 years (35%), smoothed toward the statewide average. Nearby history is the share of years with a center within five miles. Neither estimates the chance of a property burning. Perimeter centers may lie outside burned areas.",10,False,gray,530,5)
     c.showPage();top(2)
     label(40,618,"Site conditions",17,True)
     info=p["context"]
@@ -68,6 +72,6 @@ def report(p):
         label(40,363-i*42,"0"+str(i+1),11,True,teal)
         label(68,363-i*42,s,10,False,navy,494,2)
     label(40,209,"Sources and limitations",13,True)
-    label(40,195,"CAL FIRE / FRAP historical perimeters, 1976–2025. Recommended 2025 local and 2024 state fire hazard zones via ArcGIS. USGS National Map fire and EMS stations. USGS NLCD 2021 rendered land cover sampled across roughly 600 m, selected classes only. Terrain Tiles via AWS. Optional NWS hourly forecast and U.S. Drought Monitor. Census address matches and map points are approximate. Unclassified or missing data cannot establish safety. Confirm with the local fire authority and qualified professionals. This is not an appraisal, evacuation service or underwriting determination.",10,False,gray,530,9)
+    label(40,195,("USFS FPA FOD 7th edition, FEMA National Risk Index and Census county boundaries. " if national else "CAL FIRE / FRAP historical perimeters, 1976–2025. Recommended 2025 local and 2024 state fire hazard zones via ArcGIS. ")+"USGS National Map fire and EMS stations. USGS NLCD 2021 rendered land cover sampled across roughly 600 m, selected classes only. Terrain Tiles via AWS. Optional NWS hourly forecast and U.S. Drought Monitor. Census address matches and map points are approximate. Unclassified or missing data cannot establish safety. Confirm with the local fire authority and qualified professionals. This is not an appraisal, evacuation service or underwriting determination.",10,False,gray,530,9)
     c.save()
     return file.getvalue()

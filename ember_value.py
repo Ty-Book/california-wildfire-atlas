@@ -47,21 +47,21 @@ def sale(y,x):
         if (a.get("SALEPRICE") or 0)>0:
             return dict(price=int(a["SALEPRICE"]),date=str(a.get("FORMATTED_SALEDATE") or "Date unavailable"),address=a.get("SAADDR") or "",source="LA County Assessor")
 
-def property_record(address,y,x):
+def property_record(address,y,x,state):
     data=requests.get("https://api.rentcast.io/v1/properties",params={"address":address,"limit":2},headers={"X-Api-Key":os.environ["RENTCAST_API_KEY"]},timeout=(4,12))
     data.raise_for_status()
     items=data.json()
     if len(items)!=1:return
     a=items[0]
-    if a.get("state")!="CA" or math.hypot((a["latitude"]-y)*111320,(a["longitude"]-x)*111320*math.cos(math.radians(y)))>100:return
+    if a.get("state")!=state or math.hypot((a["latitude"]-y)*111320,(a["longitude"]-x)*111320*math.cos(math.radians(y)))>100:return
     return dict(area=int(a.get("squareFootage") or 0),kind=a.get("propertyType") or "",address=a.get("formattedAddress") or address,price=int(a.get("lastSalePrice") or 0),date=str(a.get("lastSaleDate") or "Undated")[:10],source="RentCast")
 
-def market(address,y,x):
+def market(address,y,x,state):
     r=requests.get("https://api.rentcast.io/v1/avm/value",params={"address":address},headers={"X-Api-Key":os.environ["RENTCAST_API_KEY"]},timeout=(4,12))
     r.raise_for_status()
     d=r.json()
     subject=d["subjectProperty"]
-    if subject.get("state")!="CA" or math.hypot((subject["latitude"]-y)*111320,(subject["longitude"]-x)*111320*math.cos(math.radians(y)))>100:
+    if subject.get("state")!=state or math.hypot((subject["latitude"]-y)*111320,(subject["longitude"]-x)*111320*math.cos(math.radians(y)))>100:
         return None
     return {key:int(d[key]) for key in ("price","priceRangeLow","priceRangeHigh")}
 
@@ -72,9 +72,9 @@ def lookup(site):
         jobs={"matches":pool.submit(building,y,x)}
         if site["county"]=="Los Angeles":jobs["sale"]=pool.submit(sale,y,x)
         if site.get("matched") and os.getenv("RENTCAST_API_KEY"):
-            jobs["record"]=pool.submit(property_record,site["name"],y,x)
+            jobs["record"]=pool.submit(property_record,site["name"],y,x,site.get("state","CA"))
             if os.getenv("RENTCAST_AVM")=="yes":
-                jobs["market"]=pool.submit(market,site["name"],y,x)
+                jobs["market"]=pool.submit(market,site["name"],y,x,site.get("state","CA"))
         for key,f in jobs.items():
             try:data[key]=f.result()
             except Exception:data["failures"].append(key)

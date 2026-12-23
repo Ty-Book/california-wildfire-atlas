@@ -21,7 +21,7 @@ DB_PATH = APP_DIR / "data" / "california_wildfires_1976_2025.sqlite"
 COUNTY_GEOJSON_PATH = APP_DIR / "data" / "california_counties.geojson"
 
 st.set_page_config(
-    page_title="EmberAtlas | California",
+    page_title="EmberAtlas | United States",
     page_icon="🔥",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -474,4 +474,3 @@ with data_tab:
         st.write("Bundled source record count:", f"{len(fires):,}")
         st.write("Database downloaded:", metadata.get("downloaded_utc", "Unknown"))
         st.write("Source layer last updated:", "CAL FIRE reports the 2025 perimeter release in April 2026.")
-
