@@ -8,7 +8,7 @@ import streamlit as st
 
 st.set_page_config(page_title="Business prospects | Wildfire Atlas", layout="wide")
 st.title("Business prospects")
-st.caption("California · Public records reviewed December 2026 · Partial coverage")
+st.caption("30,003 LA-area business registrations · 4 separately researched records · December 2026")
 st.write("Explore existing sites and development proposals. Confirm the operator, current permit status and parcel boundaries before outreach. Hazard describes the landscape, not the probability of a loss.")
 
 CEQA = "https://ceqanet.lci.ca.gov/"
@@ -79,27 +79,61 @@ with st.expander("Find additional business locations"):
     if st.button("Clear nearby results"):
         st.session_state["found"] = []
 
-extra = st.session_state.get("found",[])
-df = pd.DataFrame(rows + extra, columns=columns)
+import base64
+import io
+import lzma
+from pathlib import Path
+
+@st.cache_data(show_spinner=False)
+def registrations():
+    root = Path(__file__).resolve().parent
+    if root.name == "pages":
+        root = root.parent
+    raw = (root / "data/la_businesses.csv.xz.b64").read_bytes()
+    records = pd.read_csv(io.BytesIO(lzma.decompress(base64.b64decode(raw))), keep_default_na=False)
+    records["Stage"] = "Registered business"
+    records["Record"] = "https://data.lacity.org/d/6rrh-rzua"
+    records["Evidence"] = ZONE
+    records["Notes"] = "Registration point only. Verify operating location."
+    return records
+
+extra = st.session_state.get("found", [])
+registry = registrations()
+df = pd.concat([pd.DataFrame(rows + extra, columns=columns), registry], ignore_index=True).fillna("")
+with st.expander("Coverage and screening method"):
+    st.write("December 2026 · City of Los Angeles Office of Finance active registrations in the LA area. Active means no closure reported. Registration can represent a home office, mailing address or agent. A match does not establish occupancy or ownership.")
+    st.write("Organization names with corporate designators were matched at source coordinates against recommended 2025 High and Very High Local Responsibility Area polygons. Points shared by over ten matching registrations were excluded. One record per account prefix and normalized name was retained, favoring the higher hazard. Published registry pins are rounded to 0.01° and may fall across zone boundaries.")
+    st.markdown("[LA active business register](https://data.lacity.org/d/6rrh-rzua) · [2025 hazard layer]("+ZONE+") · Use the Account column for source lookup. Development proposals and winery records are separately researched.")
 if extra:
-    st.info(f"{len(extra)} nearby records screened · {sum(r[3] in ('Unresolved','Check failed') for r in extra)} unknown or failed. Select additional hazard categories to inspect them.")
+    st.info(f"{len(extra)} nearby records screened. Include unknown categories to see unresolved matches.")
 a,b,c = st.columns(3)
 term = a.text_input("Company or site")
 stage = b.selectbox("Stage", ["All"] + list(df.Stage.unique()))
 levels = c.multiselect("Hazard", ["Very High","High","Moderate","Unresolved","Check failed"], default=["Very High","High"])
-df = df[df.Hazard.isin(levels) & (df.Company+" "+df.Site).str.contains(term,case=False,regex=False)]
+a,b = st.columns(2)
+cities = a.multiselect("Registration city",sorted(registry.Site.unique()))
+industries = b.multiselect("Registered industry",sorted(registry.Industry.unique()))
+df = df[df.Hazard.isin(levels) & (df.Company+" "+df.Site).str.contains(term.strip(),case=False,regex=False)]
 if stage != "All":
     df = df[df.Stage == stage]
-st.subheader(f"{len(df)} matching sites")
+if cities:
+    df = df[df.Site.isin(cities)]
+if industries:
+    df = df[df.Industry.isin(industries)]
+a,b,c = st.columns(3)
+a.metric("Matching records", f"{len(df):,}")
+b.metric("Very High", f"{(df.Hazard=='Very High').sum():,}")
+c.metric("High", f"{(df.Hazard=='High').sum():,}")
 if df.empty:
-    st.info("Adjust your search or hazard filters.")
+    st.info("Clear filters to see more results. City and industry only apply to registrations.")
     st.stop()
-st.caption("Red · Very High     /     Orange · High     /     Gray · Other or unknown. Pins show approximate locations.")
-st.map(df.assign(color=df.Hazard.map({"Very High":"#d63232","High":"#ed9426"}).fillna("#637482")),color="color",size=80)
+st.caption("Red · Very High    /    Orange · High    /    Gray · Other or unknown. Approximate pins can overlap.")
+pins = df[["lat","lon","Hazard"]].drop_duplicates()
+st.map(pins.assign(color=pins.Hazard.map({"Very High":"#d63232","High":"#ed9426"}).fillna("#637482")),color="color",size=110)
+df = df[["Company","Site","Industry","Hazard","Stage","Account","Record","Evidence","Notes","lat","lon"]].copy()
 st.dataframe(df.drop(columns=["lat","lon"]),hide_index=True,use_container_width=True,column_config={
     k:st.column_config.LinkColumn(k,display_text="Open") for k in ["Record","Evidence"]})
-df = df.copy()
-df["Source"] = df.Stage.map(lambda s: "© OpenStreetMap contributors · ODbL https://www.openstreetmap.org/copyright" if s=="Mapped business" else "Public project documentation")
-for field in ["Company","Site"]:
+df["Source"] = df.Stage.map(lambda s: "© OpenStreetMap contributors · ODbL https://www.openstreetmap.org/copyright" if s=="Mapped business" else "LA Office of Finance · 2026-12 · 2025 LRA" if s=="Registered business" else "Public project documentation")
+for field in ["Company","Site","Industry"]:
     df[field] = df[field].map(lambda v: "'"+v if v.lstrip().startswith(("=","+","-","@")) else v)
 st.download_button("Export filtered CSV",df.to_csv(index=False).encode("utf-8-sig"),"atlas-prospects.csv","text/csv")
