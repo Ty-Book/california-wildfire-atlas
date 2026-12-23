@@ -21,21 +21,14 @@ DB_PATH = APP_DIR / "data" / "california_wildfires_1976_2025.sqlite"
 COUNTY_GEOJSON_PATH = APP_DIR / "data" / "california_counties.geojson"
 
 st.set_page_config(
-    page_title="California Wildfire Atlas",
+    page_title="EmberAtlas | California",
     page_icon="🔥",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-def set_prospect_view(active):
-    st.session_state["show_prospects"] = active
-
-
-if st.session_state.get("show_prospects", False):
-    st.button("← Back to Atlas", on_click=set_prospect_view, args=(False,))
-    from atlas_business import render
-    render()
-    st.stop()
+import ember_ui
+ember_ui.run()
 
 st.markdown(
     """
@@ -187,10 +180,8 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-with st.container(border=True):
-    st.subheader("Business Prospects")
-    st.write("Explore 60,010 business and project records across all 58 California counties. Filter by city, industry and wildfire hazard, then export a prospect list.")
-    st.button("Open Business Prospects", type="primary", on_click=set_prospect_view, args=(True,))
+if not st.session_state.uid or ember_ui.startup():
+    ember_ui.button("Open Business Prospects","Business prospects")
 
 if filtered.empty:
     st.warning("No records match these filters. Expand the year range or select more causes and agencies.")
