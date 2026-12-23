@@ -12,6 +12,7 @@ import atlas_business as atlas
 import ember_data as feed
 import ember_accounts as accounts
 import ember_value
+import national as us
 from ember_report import report
 
 S=st.session_state
@@ -63,7 +64,7 @@ def skin():
     @media(max-width:850px){.block-container{padding:3rem 1rem}.banner .minor{max-width:97%}.tile{min-height:0}.banner{padding:20px}.art{opacity:.2!important}}
     </style>""")
 
-def banner(title,copy,tag="California   /   Property intelligence"):
+def banner(title,copy,tag="United States   /   Property intelligence"):
     paths="".join(f'<ellipse cx="360" cy="88" rx="{i*9}" ry="{i*4.7}" transform="rotate(-30 360 88)" stroke="#72b4a9" stroke-width=".85" fill="none"/>' for i in range(3,40))
     ui(f'<div class="banner"><svg class="art" viewBox="0 0 500 180" preserveAspectRatio="xMidYMid slice">{paths}</svg><div class="content"><div class="eyebrow">{esc(tag)}</div><div class="headline">{esc(title)}</div><div class="minor">{esc(copy)}</div></div></div>')
 
@@ -102,7 +103,7 @@ def startup():
         st.stop()
     if configured:
         if not st.user.is_logged_in:
-            banner("EmberAtlas","Sign in to access your saved California properties.")
+            banner("EmberAtlas","Sign in to access your saved US properties.")
             if st.button("Sign in",type="primary"):st.login()
             st.stop()
         try:
@@ -205,7 +206,7 @@ def season(series):
     fig.update_layout(template="plotly_dark",font=dict(color="#c2d0da"),xaxis=dict(showgrid=False),height=232,margin=dict(l=5,r=8,b=5,t=10),showlegend=len(series)>1,colorway=["#ff995e","#70dcc4","#92bfff","#e9c876","#e690b6"],paper_bgcolor="rgba(0,0,0,0)",plot_bgcolor="rgba(0,0,0,0)",yaxis=dict(ticksuffix="%",rangemode="tozero",gridcolor="#29404c"),legend=dict(orientation="h"))
     st.plotly_chart(fig,theme=None,config={"displayModeBar":False})
 
-def dashboard():
+def california_dashboard():
     f,r,stations=history()
     banner("California wildfire outlook","Explore fire history, compare locations and prepare a property brief.","EmberAtlas    /    California    +    58 counties")
     a,b,c=st.columns([2,1,1],vertical_alignment="bottom")
@@ -237,12 +238,18 @@ def dashboard():
     st.caption("Source · CAL FIRE / FRAP perimeter records. The 50-year rate receives 65% weight and the last decade 35%, with smoothing. See Risk explorer for validation.")
 
 def new_site(name,y,x,value,damage):
-    county=atlas.county_at(x,y)
+    location=us.locate(y,x)
+    if location["state"]!="CA":
+        s=dict(id=uuid.uuid4().hex,name=name.strip() or location["place"],lat=float(y),lon=float(x),value=int(value),damage=int(damage),context={},**location)
+        with st.spinner("Checking 1992–2024 US wildfire records within five miles…"):
+            return us.attach(s)
+    county=atlas.county_at(x,y) or location["county"]
     if not county:
         raise ValueError("Coordinates fall outside the bundled county boundaries. Try a more precise location.")
     return dict(id=uuid.uuid4().hex,name=name.strip() or f"{county} site",lat=float(y),lon=float(x),county=county,value=int(value),damage=int(damage),context={})
 
 def analyze(site):
+    if site.get("nearby"):return us.analyze(site,S.month)
     f,r,s=history()
     y,x=site["lat"],site["lon"]
     nearby=f[feed.distance(y,x,f.latitude,f.longitude)<=5]
@@ -269,6 +276,12 @@ def map_view(points,lat,lon,zoom=10,ring=False):
     st.pydeck_chart(pdk.Deck(layers=layers,initial_view_state=pdk.ViewState(latitude=lat,longitude=lon,zoom=zoom),map_style=pdk.map_styles.DARK,tooltip={"text":"{label}"}),height=400)
 
 def asset_map(p):
+    if p.get("nearby"):
+        points=[dict(lat=y,lon=x,label=f"{name} · {year}",color=[255,120,66]) for y,x,name,year,m in S.get("events_"+p["id"]) or []]
+        points.extend([dict(lat=p["station_lat"],lon=p["station_lon"],color=[84,220,185],label=p["station"]),dict(lat=p["lat"],lon=p["lon"],color=[255,255,255],label=p["name"])])
+        map_view(points,p["lat"],p["lon"],10.3,True)
+        st.caption("White · site / Mint · station / Orange · reported fire origins from this session. Refresh history to reload saved locations.")
+        return
     f=history()[0]
     near=f[feed.distance(p["lat"],p["lon"],f.latitude,f.longitude)<=5]
     points=[dict(lat=r.latitude,lon=r.longitude,color=[255,120,66],label=f"{r.fire_name} · {r.year}") for r in near.itertuples()]
@@ -286,13 +299,16 @@ def store_site(site):
     commit({**S.workspace,"sites":[a for a in current if a["id"]!=site["id"]]+[site]})
     st.success("Saved to your workspace." if S.uid else "Saved for this browser session.")
 
+def location_label(p):
+    return p.get("place",p["county"]+" County, CA")
+
 def property_page():
     banner("Property analysis","Start with an address, enter map coordinates or explore an example site.","01    /    Site screening")
-    st.caption("Analyzing an address or point sends coordinates to the FEMA footprint service and, in Los Angeles County, the assessor. "+("Matched street addresses also go to RentCast." if os.getenv("RENTCAST_API_KEY") else ""))
+    st.caption("Analyzing an address or point sends coordinates to the US Forest Service and FEMA footprint service and, in Los Angeles County, the assessor. "+("Matched street addresses also go to RentCast." if os.getenv("RENTCAST_API_KEY") else ""))
     mode=st.radio("Find a location",["Street address","Coordinates","Example sites"],horizontal=True,label_visibility="collapsed")
     if mode=="Street address":
         with st.form("lookup"):
-            address=st.text_input("California street address",placeholder="100 Capitol Mall, Sacramento, CA 95814",max_chars=220)
+            address=st.text_input("US street address",placeholder="100 Capitol Mall, Sacramento, CA 95814",max_chars=220)
             st.caption("Search sends this address to the US Census geocoder. Matches are approximate. Confirm the mapped point.")
             if st.form_submit_button("Find address",type="primary"):
                 S.matches=[]
@@ -306,8 +322,8 @@ def property_page():
         with st.form("coord"):
             label=st.text_input("Property name",max_chars=100)
             a,b=st.columns(2)
-            y=a.number_input("Latitude",32.4,42.1,38.58,format="%.6f")
-            x=b.number_input("Longitude",-124.6,-114.,-121.507,format="%.6f")
+            y=a.number_input("Latitude",18.0,72.0,38.58,format="%.6f")
+            x=b.number_input("Longitude",-180.,180.,-121.507,format="%.6f")
             if st.form_submit_button("Analyze point",type="primary"):select_site(label,y,x)
     else:
         st.caption("Illustrative locations and values for exploring the dashboard.")
@@ -319,26 +335,35 @@ def property_page():
     site=S.active
     with st.container(border=True):
         title(site["name"])
-        st.caption(f"{site['county']} County · {site['lat']:.5f}, {site['lon']:.5f}")
+        st.caption(f"{location_label(site)} · {site['lat']:.5f}, {site['lon']:.5f}")
         a,b=st.columns([1,1],vertical_alignment="bottom")
         with a:month_selector()
         with b:
             if st.button("Check hazard, terrain & weather",type="primary",width="stretch"):
                 with st.spinner("Checking independent data sources…"):
-                    S.active=site={**site,"context":feed.enrich(site["lat"],site["lon"])}
+                    S.active=site={**site,"context":feed.enrich(site["lat"],site["lon"],site.get("state","CA"))}
         st.caption("Optional checks send coordinates to ArcGIS, USGS/MRLC, AWS terrain tiles and the National Weather Service. Map tiles are requested from CARTO.")
-    p=analyze(site)
-    cards(("Mapped hazard",p["zone"],"Check adopted local maps"),("Nearby history",p["local"],f"{p['years']} of 50 years"),(p["month"]+" county",p["risk"],"Estimated recurrence"),("Nearest station",f"{p['miles']:.1f} mi","Straight-line distance"))
-    st.caption("Nearby history is the share of years with a fire center within five miles. County recurrence covers the entire county. Neither value estimates building damage probability.")
+    if site.get("nearby"):
+        if st.button("Refresh US fire history"):
+            S.active=site=us.attach(site)
+        p=analyze(site)
+        cards(("FEMA county risk",p["rating"].replace("Relatively ",""),"County-level class"),("Nearby history",p["local"],f"{p['years']} of 33 years"),(p["month"]+" nearby",p["risk"],"Historical frequency"),("Nearest station",f"{p['miles']:.1f} mi","Straight-line distance"))
+        st.caption("USFS · 1992–2024. Percentages count years with at least one reported wildfire origin within five miles, annually and in the selected month. Neither predicts property loss. Location precision and reporting vary.")
+        if not p["curve"]:st.warning("Fire history unavailable. Refresh to retry. Missing data does not indicate zero fires.")
+    else:
+        p=analyze(site)
+        cards(("Mapped hazard",p["zone"],"Check adopted local maps"),("Nearby history",p["local"],f"{p['years']} of 50 years"),(p["month"]+" county",p["risk"],"Estimated recurrence"),("Nearest station",f"{p['miles']:.1f} mi","Straight-line distance"))
+        st.caption("Nearby history is the share of years with a fire center within five miles. County recurrence covers the entire county. Neither value estimates building damage probability.")
     a,b=st.columns([1.2,1])
     with a:
         asset_map(p)
         st.write("Nearest mapped fire / EMS station",p["station"])
     with b:
-        title("Fire history   /   1976–2025")
-        st.write(f"{p['fires']} nearby perimeter centers · Latest year {p['latest']}")
-        season({p["county"]:p["curve"]})
-        st.caption(f"Peak county month · {p['peak']}. Some wildfire perimeters extend beyond the circle. Centers can fall outside burned areas.")
+        title("Fire history   /   1992–2024" if p.get("nearby") else "Fire history   /   1976–2025")
+        st.write(f"{p['fires']} nearby records · Latest year {p['latest']}")
+        if p["curve"]:season({p["county"]:p["curve"]})
+        if p.get("nearby"):st.caption(f"Peak nearby month · {p['peak']}. Source · US Forest Service FPA FOD, 7th edition.")
+        else:st.caption(f"Peak county month · {p['peak']}. Some wildfire perimeters extend beyond the circle. Centers can fall outside burned areas.")
     if p["context"]:
         title("Site conditions")
         st.dataframe(pd.DataFrame(list(p["context"].items()),columns=["Indicator","Reading"]),hide_index=True,width="stretch")
@@ -375,7 +400,7 @@ def select_site(name,y,x,value=0,matched=False,rounded=False):
 
 def portfolio_table(sites):
     results=[analyze(p) for p in sites]
-    t=pd.DataFrame([{"Property":p["name"],"County":p["county"],"Zone":p["zone"],"Nearby years":p["local"],p["month"]+" county":p["risk"],"Peak":p["peak"],"Nearest station (mi)":round(p["miles"],1),"Building ($)":p["value"] or None,"Value basis":p.get("valuation",{}).get("basis","User or demo") if p["value"] else "Pending","Last sale ($)":p.get("valuation",{}).get("sale"),"Residential estimate ($)":p.get("valuation",{}).get("market"),"Scenario ($)":p["loss"] if p["value"] else None} for p in results])
+    t=pd.DataFrame([{"Property":p["name"],"Location":location_label(p),"Scope":"USFS · 5 mi" if p.get("nearby") else "CA · County","Zone":p["zone"],"Nearby years":p["local"],p["month"]+" frequency":p["risk"],"Peak":p["peak"],"Nearest station (mi)":round(p["miles"],1),"Building ($)":p["value"] or None,"Value basis":p.get("valuation",{}).get("basis","User or demo") if p["value"] else "Pending","Last sale ($)":p.get("valuation",{}).get("sale"),"Residential estimate ($)":p.get("valuation",{}).get("market"),"Scenario ($)":p["loss"] if p["value"] else None} for p in results])
     st.dataframe(t,hide_index=True,width="stretch")
     return results
 
@@ -403,9 +428,12 @@ def portfolio(compare=False):
     cards(("Properties",len(sites),"Selected locations"),("Building value",f"${sum(p['value'] for p in sites):,.0f}","Combined"),("Scenario impact",f"${sum(p['value']*p['damage']/100 for p in sites):,.0f}","All selected scenarios together"))
     results=portfolio_table(sites)
     if compare:
-        title("County recurrence by month")
-        season({p["county"]:p["curve"] for p in results})
-        st.caption("Properties in the same county share a curve. Compare the local fire history and station distance separately.")
+        for national,title_text in [(True,"USFS · Nearby fire origins, 1992–2024"),(False,"California · County recurrence, 1976–2025")]:
+            lines={p["name"]+" · "+str(i+1):p["curve"] for i,p in enumerate(results) if bool(p.get("nearby"))==national and p["curve"]}
+            if lines:
+                title(title_text)
+                season(lines)
+        st.caption("USFS counts nearby reported origins. The California model uses county perimeter centers. Different periods and methods prevent direct comparison.")
         return
     site=st.selectbox("Manage property",sites,format_func=lambda p:p["name"]+" · "+p["id"][:4])
     a,b,c=st.columns(3)
@@ -424,7 +452,7 @@ def latest():
 
 def incident_page(alert=False):
     banner("Alert preferences" if alert else "Live incidents","NIFC wildfire point records · The feed may be delayed or incomplete. Follow official emergency instructions.")
-    st.markdown("[CAL FIRE incidents](https://www.fire.ca.gov/incidents) · [NIFC data](https://data-nifc.opendata.arcgis.com/) · [California emergency alerts](https://www.calalerts.org/signup.html)")
+    st.markdown("[US wildfire preparedness](https://www.ready.gov/wildfires) · [CAL FIRE incidents](https://www.fire.ca.gov/incidents) · [NIFC data](https://data-nifc.opendata.arcgis.com/) · [California emergency alerts](https://www.calalerts.org/signup.html)")
     sites=S.workspace["sites"]
     if alert:
         ready=bool(S.uid and os.getenv("ENABLE_EMAIL")=="yes" and all(os.getenv(k) for k in ("SMTP_USER","SMTP_PASSWORD","SMTP_HOST","SMTP_FROM","APP_URL")))
@@ -459,10 +487,17 @@ def incident_page(alert=False):
     if frame.empty:
         st.info("No returned incident points within your radius.")
         return
+    if not alert:
+        region=st.selectbox("Incident state",["All"]+sorted(frame.state.unique()))
+        if region!="All":frame=frame[frame.state==region]
     title(f"{len(frame)} reported wildfire locations")
-    points=[dict(lat=e.lat,lon=e.lon,label=f"{e.name} · {e.county} County",color=[255,120,60]) for e in frame.itertuples()]
+    points=[dict(lat=e.lat,lon=e.lon,label=f"{e.name} · {e.county} · {e.state}",color=[255,120,60]) for e in frame.itertuples()]
     points.extend(dict(lat=s["lat"],lon=s["lon"],label=s["name"],color=[92,221,204]) for s in sites)
-    map_view(points,37.3,-119.6,4.25)
+    if not alert and region=="All":
+        map_view(points,38.8,-97.5,3)
+        st.caption("Choose Alaska or Hawaii in the state filter to center those locations.")
+    else:
+        map_view(points,float(frame.lat.median()),float(frame.lon.median()),5)
     st.caption("Orange · wildfire records    /    Mint · saved properties")
     st.dataframe(frame.drop(columns=["id","lat","lon"]),hide_index=True,width="stretch")
 
@@ -488,7 +523,7 @@ def reports():
     choice=st.selectbox("Property",ids,index=idx,format_func=lambda k:items[k]["name"]+" · "+k[:4])
     month_selector()
     p=analyze(items[choice])
-    cards(("Mapped hazard",p["zone"],p["county"]+" County"),("Nearby years",p["local"],"Within five miles"),("Scenario",f"${p['loss']:,.0f}" if p["value"] else "Pending",f"{p['damage']}% damage"))
+    cards(("Mapped hazard",p["zone"],location_label(p)),("Nearby years",p["local"],"Within five miles"),("Scenario",f"${p['loss']:,.0f}" if p["value"] else "Pending",f"{p['damage']}% damage"))
     if not p["value"]:
         st.info("Complete the building value before generating a report.")
         button("Set building value","Property analysis",items[choice])
@@ -564,8 +599,19 @@ def run():
     skin()
     admin=startup()
     nav(admin)
-    if S.page=="Risk explorer":return
+    S.is_admin=admin
+    if S.page=="Risk explorer":
+        pane=st.radio("Explore",["United States","California history","California dashboard"],horizontal=True,key="risk_scope")
+        if pane=="California history":return
+        if pane=="California dashboard":california_dashboard()
+        else:
+            us.dashboard(banner,cards,button)
+            if S.workspace["sites"]:portfolio_table(S.workspace["sites"])
+        st.stop()
     if S.page=="Business prospects" and admin:
+        if st.radio("Directory",["National registry","California directory"],horizontal=True,key="which_db")=="National registry":
+            us.directory(banner,cards,select_site,goto)
+            st.stop()
         atlas.render()
         title("Open a directory location")
         st.caption("Use the account ID from the directory. Registration points are approximate. Verify the street address before relying on site checks.")
@@ -586,5 +632,7 @@ def run():
     elif S.page=="Live incidents":incident_page()
     elif S.page=="Alerts":incident_page(True)
     elif S.page=="Account":account()
-    else:dashboard()
+    else:
+        us.dashboard(banner,cards,button)
+        if S.workspace["sites"]:portfolio_table(S.workspace["sites"])
     st.stop()
