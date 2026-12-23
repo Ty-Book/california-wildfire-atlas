@@ -1,0 +1,65 @@
+"""Printable decision brief generated in memory."""
+from datetime import date
+from io import BytesIO
+from reportlab.pdfgen.canvas import Canvas
+from reportlab.lib.utils import simpleSplit
+from reportlab.lib.colors import HexColor
+
+def report(p):
+    file=BytesIO()
+    c=Canvas(file,pagesize=(612,792))
+    c.setTitle("EmberAtlas | Property screening")
+    navy="#112837"; teal="#036d68"; gray="#475d6a"; orange="#ff884d"
+    def box(x,y,w,h,color):
+        c.setFillColor(HexColor(color));c.rect(x,y,w,h,fill=1,stroke=0)
+    def label(x,y,s,size=10,bold=False,color=navy,width=520,lines=1):
+        font="Helvetica-Bold" if bold else "Helvetica"
+        c.setFillColor(HexColor(color));c.setFont(font,size)
+        rows=simpleSplit(str(s),font,size,width)
+        for i,t in enumerate(rows[:lines]):
+            if i==lines-1 and len(rows)>lines:t=t[:-4]+"..."
+            c.drawString(x,y-i*(size+3),t)
+    def top(page):
+        box(0,664,612,128,navy);box(0,660,612,4,orange)
+        label(40,757,"EMBERATLAS   /   PROPERTY INTELLIGENCE",10,True,orange)
+        label(471,757,date.today().isoformat(),10,False,"#ffffff")
+        label(40,712,p["name"],19,True,"#ffffff",530)
+        label(40,684,f"{p['county']} County, CA     /     {p['lat']:.5f}, {p['lon']:.5f}     /     {p['month']}",10,False,"#cbdce3")
+        box(40,46,532,1,"#cedce1")
+        label(40,26,"CALIFORNIA    /    Screening only. Verify site and mapped boundaries.",9,False,gray)
+        label(525,26,f"0{page} / 02",9,True)
+    top(1)
+    for i,(key,v) in enumerate([("MAPPED HAZARD",p["zone"]),("5-MILE HISTORY",p["local"]),("COUNTY MONTH",p["risk"])]):
+        x=40+180*i
+        box(x,565,171,69,"#eaf3f1");label(x+10,612,key,9,True,teal);label(x+10,582,v,16,True,navy,155)
+    label(40,533,"When fires have occurred",16,True)
+    label(40,510,f"{p['years']} of 50 years had a fire center within five miles. {p['fires']} mapped fires in total. Latest year: {p['latest']}.",10,False,gray)
+    label(40,482,"County monthly recurrence estimate   /   1976–2025",10,True)
+    for i,v in enumerate(p["curve"]):
+        x=43+44*i
+        h=max(1,v*1.03)
+        box(x,353,31,h,teal if i!=p['index'] else "#c44b17")
+        label(x,359+h,f"{v:.1f}%",8,True)
+        label(x,337,"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()[i],9)
+    label(40,295,"Replacement cost scenarios",16,True)
+    label(40,271,f"Declared value   ${p['value']:,.0f}    /    Selected damage   {p['damage']}%    /    Gross impact   ${p['loss']:,.0f}",11,True,teal)
+    label(40,251,"Illustrative damage only. Excludes downtime, insurance terms and indirect costs.",10,False,gray)
+    label(40,217,"Nearest mapped station",13,True)
+    label(40,196,f"{p['station']}   /   {p['miles']:.1f} mi straight-line distance. Travel time and availability unknown.",10,False,gray,520,2)
+    label(40,148,"How to read these estimates",12,True)
+    label(40,128,"County percentages estimate at least one recorded wildfire perimeter center in that county in the selected month. The Atlas combines 50 years (65%) with the latest 10 years (35%), smoothed toward the statewide average. Nearby history is the share of years with a center within five miles. Neither estimates the chance of a property burning. Perimeter centers may lie outside burned areas.",10,False,gray,530,5)
+    c.showPage();top(2)
+    label(40,618,"Site conditions",17,True)
+    info=p["context"]
+    label(40,595,info.get("Checked","Optional site data was not requested. Run site checks to include these readings."),10,False,gray)
+    for i,k in enumerate(["Zone layer","Elevation","Slope","Forest","Shrub","Grass","Developed","Drought","Forecast","Wind","Humidity","Forecast hour"]):
+        y=568-(i%6)*26;x=40+(i//6)*267
+        label(x,y,k,9,True,teal);label(x+82,y,info.get(k,"Unavailable"),9,False,navy,175)
+    label(40,393,"Recommended follow-up",16,True)
+    for i,s in enumerate(p["actions"]):
+        label(40,363-i*42,"0"+str(i+1),11,True,teal)
+        label(68,363-i*42,s,10,False,navy,494,2)
+    label(40,217,"Sources and limitations",13,True)
+    label(40,195,"CAL FIRE / FRAP historical perimeters, 1976–2025. Recommended 2025 local and 2024 state fire hazard zones via ArcGIS. USGS National Map fire and EMS stations. USGS NLCD 2021 rendered land cover sampled across roughly 600 m, selected classes only. Terrain Tiles via AWS. Optional NWS hourly forecast and U.S. Drought Monitor. Census address matches and map points are approximate. Unclassified or missing data cannot establish safety. Confirm with the local fire authority and qualified professionals. This is not an appraisal, evacuation service or underwriting determination.",10,False,gray,530,9)
+    c.save()
+    return file.getvalue()
