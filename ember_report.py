@@ -42,10 +42,18 @@ def report(p):
         label(x,359+h,f"{v:.1f}%",8,True)
         label(x,337,"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()[i],9)
     label(40,295,"Replacement cost scenarios",16,True)
-    label(40,271,f"Declared value   ${p['value']:,.0f}    /    Selected damage   {p['damage']}%    /    Gross impact   ${p['loss']:,.0f}",11,True,teal)
-    label(40,251,"Illustrative damage only. Excludes downtime, insurance terms and indirect costs.",10,False,gray)
-    label(40,217,"Nearest mapped station",13,True)
-    label(40,196,f"{p['station']}   /   {p['miles']:.1f} mi straight-line distance. Travel time and availability unknown.",10,False,gray,520,2)
+    label(40,271,f"Building value   ${p['value']:,.0f}    /    Selected damage   {p['damage']}%    /    Gross impact   ${p['loss']:,.0f}",11,True,teal)
+    val=p.get("valuation",{})
+    source=val.get("basis","User or demo")
+    if val and not val["manual"]:
+        source+=f" | {val['area']*val['floors']:,} sq ft x ${val['rate']:,.2f}/sq ft | {val['use']}"
+    if val.get("sale"):
+        source+=f" | Last sale ${val['sale']:,} ({val['sale_date']})"
+    if val.get("market"):source+=f" | RentCast property estimate ${val['market']:,}"
+    label(40,253,source,9,False,gray,532,2)
+    label(40,229,"Screening only. Land, downtime and insurance excluded. Verify construction costs.",9,False,gray)
+    label(40,209,"Nearest mapped station",13,True)
+    label(40,190,f"{p['station']}   /   {p['miles']:.1f} mi straight-line distance. Travel time and availability unknown.",10,False,gray,520,2)
     label(40,148,"How to read these estimates",12,True)
     label(40,128,"County percentages estimate at least one recorded wildfire perimeter center in that county in the selected month. The Atlas combines 50 years (65%) with the latest 10 years (35%), smoothed toward the statewide average. Nearby history is the share of years with a center within five miles. Neither estimates the chance of a property burning. Perimeter centers may lie outside burned areas.",10,False,gray,530,5)
     c.showPage();top(2)
@@ -59,7 +67,7 @@ def report(p):
     for i,s in enumerate(p["actions"]):
         label(40,363-i*42,"0"+str(i+1),11,True,teal)
         label(68,363-i*42,s,10,False,navy,494,2)
-    label(40,217,"Sources and limitations",13,True)
+    label(40,209,"Sources and limitations",13,True)
     label(40,195,"CAL FIRE / FRAP historical perimeters, 1976–2025. Recommended 2025 local and 2024 state fire hazard zones via ArcGIS. USGS National Map fire and EMS stations. USGS NLCD 2021 rendered land cover sampled across roughly 600 m, selected classes only. Terrain Tiles via AWS. Optional NWS hourly forecast and U.S. Drought Monitor. Census address matches and map points are approximate. Unclassified or missing data cannot establish safety. Confirm with the local fire authority and qualified professionals. This is not an appraisal, evacuation service or underwriting determination.",10,False,gray,530,9)
     c.save()
     return file.getvalue()

@@ -11,6 +11,7 @@ import numpy as np
 import atlas_business as atlas
 import ember_data as feed
 import ember_accounts as accounts
+import ember_value
 from ember_report import report
 
 S=st.session_state
@@ -213,7 +214,7 @@ def dashboard():
     with c:button("Analyze property","Property analysis",primary=True)
     rates=r[r.month==S.month].set_index("county").risk_pct.sort_values(ascending=False)
     saved=S.workspace["sites"]
-    cards(("County average",f"{rates.mean():.1f}%",calendar.month_name[S.month]+" recurrence"),("Highest estimate",f"{rates.iloc[0]:.1f}%",rates.index[0]+" County"),("Mapped fires",f"{len(f):,}","1976 – 2025"),("Saved properties",len(saved),f"${sum(p['value'] for p in saved):,.0f} declared value"))
+    cards(("County average",f"{rates.mean():.1f}%",calendar.month_name[S.month]+" recurrence"),("Highest estimate",f"{rates.iloc[0]:.1f}%",rates.index[0]+" County"),("Mapped fires",f"{len(f):,}","1976 – 2025"),("Saved properties",len(saved),f"${sum(p['value'] for p in saved):,.0f} building value"))
     a,b=st.columns([1.25,1])
     with a:
         with st.container(border=True):
@@ -230,7 +231,9 @@ def dashboard():
     with st.container(border=True):
         title("Average monthly recurrence across counties")
         season({"County average":r.groupby("month").risk_pct.mean()})
-    if saved:portfolio_table(saved)
+    if saved:
+        if any(not p["value"] for p in saved):st.caption("Building total excludes unpriced properties.")
+        portfolio_table(saved)
     st.caption("Source · CAL FIRE / FRAP perimeter records. The 50-year rate receives 65% weight and the last decade 35%, with smoothing. See Risk explorer for validation.")
 
 def new_site(name,y,x,value,damage):
@@ -285,6 +288,7 @@ def store_site(site):
 
 def property_page():
     banner("Property analysis","Start with an address, enter map coordinates or explore an example site.","01    /    Site screening")
+    st.caption("Analyzing an address or point sends coordinates to the FEMA footprint service and, in Los Angeles County, the assessor. "+("Matched street addresses also go to RentCast." if os.getenv("RENTCAST_API_KEY") else ""))
     mode=st.radio("Find a location",["Street address","Coordinates","Example sites"],horizontal=True,label_visibility="collapsed")
     if mode=="Street address":
         with st.form("lookup"):
@@ -297,7 +301,7 @@ def property_page():
                 if not S.matches:st.info("No match returned. Include city and ZIP, or use coordinates.")
         if S.get("matches"):
             choice=st.selectbox("Confirm address",S.matches,format_func=lambda t:t[0])
-            if st.button("Analyze matched site"):select_site(*choice)
+            if st.button("Analyze matched site"):select_site(*choice,matched=True)
     elif mode=="Coordinates":
         with st.form("coord"):
             label=st.text_input("Property name",max_chars=100)
@@ -340,13 +344,14 @@ def property_page():
         st.dataframe(pd.DataFrame(list(p["context"].items()),columns=["Indicator","Reading"]),hide_index=True,width="stretch")
         st.caption("2021 NLCD land cover · approximate shares of selected classes in a 600 m square, not fuel load. AWS Terrain Tiles · point elevation and local slope. Weather · NWS forecast hour. Drought · USDM area. Missing or unmatched values do not establish safety.")
     title("Financial exposure")
-    a,b=st.columns(2)
-    value=a.number_input("Replacement value (USD)",0,100000000000,site["value"],step=100000,key="value"+site["id"])
-    damage=b.slider("Assumed damage (%)",0,100,site["damage"],key="damage"+site["id"])
+    site=dict(site)
+    value=ember_value.editor(site)
+    damage=st.slider("Assumed damage (%)",0,100,site["damage"],key="damage"+site["id"])
     site={**site,"value":value,"damage":damage}
     S.active=site
-    cards(*[(k,f"${value*rate/100:,.0f}",f"{rate}% damage") for k,rate in [("Lower scenario",10),("Your scenario",damage),("Severe scenario",75)]])
+    if value:cards(*[(k,f"${value*rate/100:,.0f}",f"{rate}% damage") for k,rate in [("Lower scenario",10),("Your scenario",damage),("Severe scenario",75)]])
     st.caption("Illustrative gross loss. Excludes insurance, downtime and indirect costs. No expected loss is implied.")
+    if not value:st.warning("Damage amounts are unavailable until a positive building value is confirmed.")
     title("Site review checklist")
     for item in p["actions"]:st.write("• "+item)
     st.markdown("[CAL FIRE preparedness](https://readyforwildfire.org/) · [USGS National Map](https://www.usgs.gov/programs/national-geospatial-program/national-map) · [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)")
@@ -355,21 +360,28 @@ def property_page():
     with b:button("Create report","Reports",site)
     with c:button("Compare sites","Site comparison")
 
-def select_site(name,y,x,value=0):
-    try:S.active=new_site(name,y,x,value,30)
+def select_site(name,y,x,value=0,matched=False,rounded=False):
+    try:
+        site=new_site(name,y,x,value,30)
+        site["matched"]=matched
+        site["rounded"]=rounded
+        if not value and not rounded:
+            with st.spinner("Finding the building footprint and pricing records…"):
+                site["pricing"]=ember_value.lookup(site)
+        S.active=site
     except ValueError as e:
         S.active=None
         st.warning(str(e))
 
 def portfolio_table(sites):
     results=[analyze(p) for p in sites]
-    t=pd.DataFrame([{"Property":p["name"],"County":p["county"],"Zone":p["zone"],"Nearby years":p["local"],p["month"]+" county":p["risk"],"Peak":p["peak"],"Nearest station (mi)":round(p["miles"],1),"Value ($)":p["value"],"Scenario ($)":p["loss"]} for p in results])
+    t=pd.DataFrame([{"Property":p["name"],"County":p["county"],"Zone":p["zone"],"Nearby years":p["local"],p["month"]+" county":p["risk"],"Peak":p["peak"],"Nearest station (mi)":round(p["miles"],1),"Building ($)":p["value"] or None,"Value basis":p.get("valuation",{}).get("basis","User or demo") if p["value"] else "Pending","Last sale ($)":p.get("valuation",{}).get("sale"),"Residential estimate ($)":p.get("valuation",{}).get("market"),"Scenario ($)":p["loss"] if p["value"] else None} for p in results])
     st.dataframe(t,hide_index=True,width="stretch")
     return results
 
 def portfolio(compare=False):
     sites=S.workspace["sites"]
-    banner("Site comparison" if compare else "My properties","Compare up to five properties at a time." if compare else "Review declared values, nearby history and individual damage scenarios.")
+    banner("Site comparison" if compare else "My properties","Compare up to five properties at a time." if compare else "Review building values, nearby history and individual damage scenarios.")
     if len(sites)<(2 if compare else 1):
         st.info("Save sites from Property analysis, or explore three illustrative California locations.")
         if st.button("Explore examples"):
@@ -387,7 +399,8 @@ def portfolio(compare=False):
         sites=[sites[i] for i in chosen]
         if len(sites)<2:return
     month_selector()
-    cards(("Properties",len(sites),"Selected locations"),("Declared value",f"${sum(p['value'] for p in sites):,.0f}","Combined"),("Scenario impact",f"${sum(p['value']*p['damage']/100 for p in sites):,.0f}","All selected scenarios together"))
+    if any(not p["value"] for p in sites):st.warning("Totals exclude unpriced properties. Open each property to complete its value.")
+    cards(("Properties",len(sites),"Selected locations"),("Building value",f"${sum(p['value'] for p in sites):,.0f}","Combined"),("Scenario impact",f"${sum(p['value']*p['damage']/100 for p in sites):,.0f}","All selected scenarios together"))
     results=portfolio_table(sites)
     if compare:
         title("County recurrence by month")
@@ -475,7 +488,11 @@ def reports():
     choice=st.selectbox("Property",ids,index=idx,format_func=lambda k:items[k]["name"]+" · "+k[:4])
     month_selector()
     p=analyze(items[choice])
-    cards(("Mapped hazard",p["zone"],p["county"]+" County"),("Nearby years",p["local"],"Within five miles"),("Scenario",f"${p['loss']:,.0f}",f"{p['damage']}% damage"))
+    cards(("Mapped hazard",p["zone"],p["county"]+" County"),("Nearby years",p["local"],"Within five miles"),("Scenario",f"${p['loss']:,.0f}" if p["value"] else "Pending",f"{p['damage']}% damage"))
+    if not p["value"]:
+        st.info("Complete the building value before generating a report.")
+        button("Set building value","Property analysis",items[choice])
+        return
     if not p["context"]:st.info("Optional conditions have not been checked. Open Property analysis to include them.")
     if S.uid and os.getenv("STRIPE_SECRET_KEY") and S.tier=="Preview" and choice not in S.workspace.get("paid",[]):
         if choice not in {s["id"] for s in sites}:st.info("Save this site before purchasing a report.")
@@ -557,7 +574,7 @@ def run():
             records=atlas.load_sites()
             if code in records.index:
                 row=records.loc[code]
-                select_site(row.Company,row.lat,row.lon)
+                select_site(row.Company,row.lat,row.lon,rounded=row.Stage=="Registered business")
                 if S.get("active"):
                     goto("Property analysis")
                     st.rerun()
