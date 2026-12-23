@@ -284,7 +284,11 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.write("")
+with st.container(border=True):
+    st.subheader("Business Prospects")
+    st.write("Map existing businesses and proposed developments, review wildfire hazard records and export a prospect list.")
+    if st.button("Open Business Prospects", type="primary"):
+        st.switch_page("pages/1_Business_Prospects.py")
 
 if filtered.empty:
     st.warning("No records match these filters. Expand the year range or select more causes and agencies.")
