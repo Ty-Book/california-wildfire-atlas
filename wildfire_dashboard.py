@@ -21,7 +21,7 @@ DB_PATH = APP_DIR / "data" / "california_wildfires_1976_2025.sqlite"
 COUNTY_GEOJSON_PATH = APP_DIR / "data" / "california_counties.geojson"
 
 st.set_page_config(
-    page_title="EmberAtlas | United States",
+    page_title="HazardScope | United States",
     page_icon="🔥",
     layout="wide",
     initial_sidebar_state="expanded",
