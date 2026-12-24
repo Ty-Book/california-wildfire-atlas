@@ -55,6 +55,9 @@ def export(frame,label,meta,notes,key):
 
 def render(us,sites,banner):
     banner("HazardScope","Compare 18 natural hazards across US counties and saved properties.")
+    import site_hazards
+    with st.expander("Site checks · flood, shaking, alerts, storm tracks and mitigation"):
+        site_hazards.render(sites)
     if h.PATH.with_suffix(".status.json").exists() and h.u.read_json(h.PATH.with_suffix(".status.json"))["status"]=="Failed":
         st.warning("Latest FEMA refresh failed. Only previously validated results can be displayed.")
     if not h.PATH.exists():
