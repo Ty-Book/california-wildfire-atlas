@@ -33,7 +33,7 @@ def brief(frame, title, source, notes):
         pdf.setFillColorRGB(.06,.16,.22)
         x=26
         for value,w in zip(row,widths):
-            label="-" if pd.isna(value) else str(value) if isinstance(value,str) else format(value,",.6g")
+            label="-" if pd.isna(value) else str(value) if isinstance(value,str) else (format(value,",.2f") if abs(value)>=1 else format(value,".5g"))
             font="Helvetica" if i else "Helvetica-Bold"
             pdf.setFont(font,min(8.5,(w-4)/max(1,pdf.stringWidth(label,font,1))))
             pdf.drawString(x,y,label)
