@@ -6,6 +6,9 @@ The updater only writes validated public files under data/ember_updates.
 from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from urllib.error import HTTPError, URLError
+from time import sleep
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 import base64, csv, io, json, lzma, math, os, re, tempfile
@@ -29,11 +32,48 @@ def stamp_ms(v):
 
 def fetch(url,params):
     req=Request(url+"?"+urlencode(params),headers={"User-Agent":"EmberAtlas public-data refresh (https://github.com/Ty-Book/california-wildfire-atlas)"})
-    with urlopen(req,timeout=45) as r:
-        data=json.loads(r.read(16_000_001))
+    for attempt in range(3):
+        try:
+            with urlopen(req,timeout=45) as r:
+                data=json.loads(r.read(16_000_001))
+            break
+        except HTTPError as exc:
+            code=exc.code
+            exc.close()
+            if code not in (408,429,500,502,503,504) or attempt==2:
+                raise ValueError(f"HTTP {code} during {stage(params)}") from None
+            delay=exc.headers.get("Retry-After") if exc.headers else None
+            if delay and (not delay.isdecimal() or int(delay)>30):
+                raise ValueError(f"HTTP {code} during {stage(params)}; retry deferred") from None
+            sleep(int(delay) if delay else 2**attempt)
+        except (URLError,TimeoutError):
+            if attempt==2:
+                raise ValueError(f"Connection failed during {stage(params)}") from None
+            sleep(2**attempt)
     if not isinstance(data,dict) or data.get("error") or data.get("exceededTransferLimit"):
         raise ValueError("Source returned error or partial response")
     return data
+
+def stage(params):
+    return "ID lookup" if "returnIdsOnly" in params else "record download"
+
+def id_batches(endpoint,params,ids):
+    # Long GETs can return 404 even with valid IDs. Count encoded commas too.
+    budget=1900-len(endpoint)-1-len(urlencode({**params,"objectIds":""}))
+    part=[]
+    used=0
+    for oid in ids:
+        if type(oid) is not int or oid<0 or len(str(oid))>budget:
+            raise ValueError("Invalid source object ID or oversized query")
+        size=len(str(oid))
+        if part and (len(part)==500 or used+3+size>budget):
+            yield part
+            part=[]
+            used=0
+        used+=size+(3 if part else 0)
+        part.append(oid)
+    if part:
+        yield part
 
 def features(url,where,fields,geometry,retrieve=fetch,limit=100000):
     # ID list + bounded exact-ID batches prevents pagination shifts.
@@ -42,18 +82,25 @@ def features(url,where,fields,geometry,retrieve=fetch,limit=100000):
     field=result.get("objectIdFieldName")
     if result.get("error") or result.get("exceededTransferLimit") or not isinstance(ids,list) or not field or len(ids)>limit or len(set(ids))!=len(ids):
         raise ValueError("Invalid or oversized source ID list")
-    out=[]
-    for i in range(0,len(ids),500):
-        part=ids[i:i+500]
-        data=retrieve(url+"/query",{"objectIds":",".join(map(str,part)),"outFields":",".join([field,*fields]),
-                                   "returnGeometry":str(geometry).lower(),"outSR":4326,"f":"json"})
+    endpoint=url+"/query"
+    params={"outFields":",".join([field,*fields]),"returnGeometry":str(geometry).lower(),
+            "outSR":4326,"f":"json"}
+    parts=list(id_batches(endpoint,params,ids))
+
+    def download(part):
+        data=retrieve(endpoint,{**params,"objectIds":",".join(map(str,part))})
         batch=data.get("features")
         if data.get("error") or data.get("exceededTransferLimit") or not isinstance(batch,list):
             raise ValueError("Incomplete source batch")
         if {x["attributes"][field] for x in batch}!=set(part) or len(batch)!=len(part):
             raise ValueError("Source changed during fetch; retry without publishing partial data")
-        out.extend(batch)
-    return out
+        return batch
+
+    # Limit concurrent reads to fit the daily job window. Keep adapters serial.
+    if retrieve is fetch and len(parts)>1:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            return [row for batch in pool.map(download,parts) for row in batch]
+    return [row for part in parts for row in download(part)]
 
 def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
