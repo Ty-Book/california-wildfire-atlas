@@ -323,7 +323,7 @@ def fetch_site_conditions(site):
     return fresh
 
 def condition_disclosure():
-    st.caption("Optional checks send site coordinates to the National Weather Service, US Drought Monitor (ArcGIS), AWS terrain tiles the configured USGS/MRLC land-cover service, USFS hazard imagery and NIFC historical perimeter service. CAL FIRE mapped local hazard zones are queried only in California. Source coverage and availability vary.")
+    st.caption("Optional checks send site coordinates to the National Weather Service, US Drought Monitor (ArcGIS), AWS terrain tiles, the configured USGS/MRLC land-cover service, USFS hazard imagery and NIFC historical perimeter service. CAL FIRE mapped local hazard zones are queried only in California. Source coverage and availability vary.")
 
 def property_page():
     banner("Property analysis","Start with an address, enter map coordinates or explore an example site.","01    /    Site screening")

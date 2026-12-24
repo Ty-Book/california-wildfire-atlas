@@ -11,6 +11,7 @@ from shapely.geometry import Point, shape
 from shapely.affinity import scale
 import streamlit as st
 import ember_nsi as nsi
+from ember_cost import valid_height, suggested_floors
 from ember_data import retrieve
 
 FOOTPRINTS="https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/USA_Structures_View/FeatureServer/0"
@@ -31,17 +32,18 @@ def use_for(text):
 
 def building(y,x):
     p=Point(x,y)
-    result=requests.get(FOOTPRINTS+"/query",params=dict(geometry=f"{x},{y}",geometryType="esriGeometryPoint",inSR=4326,distance=50,units="esriSRUnit_Meter",outFields="BUILD_ID,OCC_CLS,PRIM_OCC,SQFEET,PROP_ADDR",outSR=4326,f="geojson"),timeout=(4,14)).json()
+    result=retrieve(FOOTPRINTS+"/query",dict(geometry=f"{x},{y}",geometryType="esriGeometryPoint",inSR=4326,distance=50,units="esriSRUnit_Meter",outFields="BUILD_ID,OCC_CLS,PRIM_OCC,SQFEET,PROP_ADDR,HEIGHT,IMAGE_DATE,SOURCE",outSR=4326,f="geojson"))
     matches=[]
     for f in result["features"]:
         a=f["properties"]
-        area=round(a.get("SQFEET") or 0)
-        if not area or not f.get("geometry"):continue
+        raw_area=nsi.positive(a.get("SQFEET"))
+        if not raw_area or not f.get("geometry"):continue
+        area=round(raw_area)
         geom=shape(f["geometry"])
         dist=scale(geom,xfact=111320*math.cos(math.radians(y)),yfact=111320,origin=p).distance(p)
         if dist>50:continue
         kind=a.get("PRIM_OCC") or a.get("OCC_CLS") or "Unknown"
-        matches.append(dict(area=area,kind=kind,building=str(a.get("BUILD_ID")),address=a.get("PROP_ADDR") or "",distance=round(dist,1),inside=geom.covers(p),center=[geom.representative_point().y,geom.representative_point().x]))
+        matches.append(dict(area=area,kind=kind,building=str(a.get("BUILD_ID")),address=a.get("PROP_ADDR") or "",distance=round(dist,1),inside=geom.covers(p),center=[geom.representative_point().y,geom.representative_point().x],height=valid_height(a.get("HEIGHT")),imagery_date=a.get("IMAGE_DATE"),source=a.get("SOURCE") or "FEMA USA Structures"))
     return sorted(matches,key=lambda b:(not b["inside"],b["distance"]))
 
 def sale(y,x):
@@ -158,8 +160,10 @@ def editor(site):
                     return amount
             use_nsi_area=confirmed and method=="Use modeled floor area with construction rate"
         st.caption(f"[USACE methodology]({nsi.DOC}) · [Public data API]({nsi.API_DOC}). Not verified property records, sale prices, or insurance limits. No match does not mean no building.")
-    elif not site.get("rounded") and data.get("checked") and "nsi" not in data.get("failures",[]):
+    elif not site.get("rounded") and data.get("checked") and "nsi" in data and "nsi" not in data.get("failures",[]):
         st.caption("No USACE modeled structure candidate within 50 m. Existing building estimates remain available.")
+    elif not site.get("rounded") and "nsi" not in data:
+        st.caption("Refresh building and valuation sources to request national structure inventory data.")
     matches=data.get("matches",[])
     if rec.get("area"):
         matches=[dict(area=rec["area"],kind=rec["kind"],building="Record",address=rec["address"],inside=True,distance=0)]+matches
@@ -170,7 +174,8 @@ def editor(site):
     elif matches:
         def fmt(b):
             where="Recorded floor area" if b["building"]=="Record" else ("At pin" if b["inside"] else f"{b['distance']:.0f} m away")
-            return f"{where} · {b['kind']} · {b['area']:,} ft² · {b['address'] or b['building']}"
+            height=f" · {b['height']:.1f} m high" if b.get("height") else ""
+            return f"{where} · {b['kind']} · {b['area']:,} ft²{height} · {b['address'] or b['building']}"
         idx=next((i for i,m in enumerate(matches) if m["building"]==v.get("building")),0)
         chosen=st.selectbox("Building match",matches,index=idx,format_func=fmt,key=key+"_building")
     else:
@@ -190,9 +195,15 @@ def editor(site):
         st.warning("The pin falls outside the selected footprint. Confirm this nearby building before using the estimate.")
     use=st.selectbox("Building use and assumed construction class",choices,index=choices.index(default),key=prefix+"use")
     if use==CUSTOM:st.caption("Choose a building type above to load a reference rate, or enter a local construction quote.")
+    height=chosen.get("height") if not total_area else None
+    suggestion=suggested_floors(height,use)
+    if height:
+        st.caption(f"FEMA mapped height: {height:.1f} m · Footprint record {ident}. Height is not verified story count.")
+        if suggestion is not None:st.caption(f"Screening floor-count suggestion: {suggestion} · Based on an assumed floor-to-floor height for the selected building use. Adjust and confirm actual stories.")
+        else:st.caption("No story-count suggestion for this occupancy; tall single-story buildings are common. Enter the actual number of stories.")
     a,b,c=st.columns([2,1,2])
     area=a.number_input("Area per floor (ft²)" if not total_area else "Total floor area (ft²)",min_value=0,value=int(v["area"] if same else chosen["area"]),step=100,key=prefix+"area")
-    floors=b.number_input("Floors",1,200,1 if total_area else int(v["floors"] if same else 1),disabled=total_area,key=prefix+"floors")
+    floors=b.number_input("Floors",1,200,1 if total_area else int(v["floors"] if same else suggestion or 1),disabled=total_area,key=prefix+"floors")
     rate=c.number_input("Construction cost ($/ft²)",min_value=0.,value=float(v["rate"] if same and v.get("use")==use else RATES.get(use,0)),step=5.,key=prefix+use+"rate")
     auto=calculate(area,floors,rate)
     manual=st.checkbox("Use my own building value",value=False if use_nsi_area or v.get("method")=="nsi_fullrep" else v.get("manual",bool(site["value"] and not v)),key=(prefix+"_manual" if use_nsi_area else key+"_manual"))
@@ -203,13 +214,17 @@ def editor(site):
         if not st.checkbox("I confirm this is the intended footprint",value=same and bool(v.get("confirmed")),key=prefix+"ok"):
             st.info(f"Preliminary estimate · ${auto:,}. Confirm the match to apply it.")
             value=0
+    if not manual and auto and not total_area and height and not st.checkbox("I confirm the floor count for this screening estimate",value=bool(same and v.get("floor_confirmed")),key=prefix+"_floor_confirm"):
+        st.info(f"Preliminary construction estimate · ${auto:,}. Review the floor count before applying.")
+        value=0
     basis="User-provided" if manual else ("ICC Feb 2025" if rate==RATES.get(use) else "Custom rate")
+    if not manual and not total_area and ident!="Manual":basis="FEMA footprint × "+basis
     if site.get("demo") and manual:basis="Illustrative demo assumption"
     if use_nsi_area and not manual:basis=("USACE NSI modeled floor area × " if area==round(selected["area"]) else "User-adjusted NSI floor area × ")+basis
     if auto and not manual:st.caption(f"{area*floors:,} ft² × ${rate:,.2f}/ft² = ${auto:,} · Screening calculation")
     st.metric("Building value for damage scenarios",f"${value:,}" if value else "Awaiting inputs")
-    st.caption(f"[FEMA USA Structures]({FOOTPRINTS}) · [ICC February 2025 valuation schedule]({REFERENCE}) · One floor assumed for footprints. Permit benchmarks exclude land and do not represent local quotes, market appraisals or insurance limits. Verify area, stories and cost before use.")
-    site["valuation"]=dict(use=use,rate=rate,area=area,floors=floors,building=ident,manual=manual,basis=basis,confirmed=bool(value and not manual),sale=sale_info.get("price"),sale_date=sale_info.get("date"),market=avm.get("price"),checked=data.get("checked"))
+    st.caption(f"[FEMA USA Structures]({FOOTPRINTS}) · [ICC February 2025 valuation schedule]({REFERENCE}) · Footprint area multiplied by selected story count; mapped height may inform a screening suggestion. Permit benchmarks exclude land and do not represent local quotes, market appraisals or insurance limits. Verify area, stories and cost before use.")
+    site["valuation"]=dict(use=use,rate=rate,area=area,floors=floors,building=ident,manual=manual,basis=basis,confirmed=bool(value and not manual),sale=sale_info.get("price"),sale_date=sale_info.get("date"),market=avm.get("price"),checked=data.get("checked"),height_m=height,floor_confirmed=bool(value and not manual and height),footprint_source=chosen.get("source"),footprint_image_date=chosen.get("imagery_date"))
     if use_nsi_area and not manual:
         site["valuation"].update(method="nsi_area",nsi_id=selected["id"],nsi_candidate=selected,nsi_confirmed=True,nsi_area=selected["area"],nsi_distance=selected["distance"])
     return value

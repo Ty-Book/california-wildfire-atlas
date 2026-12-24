@@ -54,6 +54,7 @@ def report(p):
         source+=f" | NSI ID {val.get('nsi_id','Unknown')} | {val.get('nsi_area') or 'Unknown'} sq ft modeled | {val.get('nsi_distance','Unknown')} m from pin"
     elif val and not val.get("manual",True):
         source+=f" | {val['area']*val['floors']:,} sq ft x ${val['rate']:,.2f}/sq ft | {val['use']}"
+    if not val.get("manual",True) and val.get("height_m"):source+=f" | mapped height {val['height_m']:.1f} m; story count user reviewed"
     if val.get("method")=="nsi_area":source+=f" | NSI ID {val.get('nsi_id','Unknown')}"
     if val.get("sale"):
         source+=f" | Last sale ${val['sale']:,} ({val['sale_date']})"

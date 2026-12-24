@@ -80,3 +80,12 @@ class ValuationTests(unittest.TestCase):
             with self.assertRaises(ValueError):n.candidates(payload,39,-105)
 
 if __name__=="__main__":unittest.main()
+
+class FootprintFallbackTests(unittest.TestCase):
+    def test_height_suggestions_only_for_appropriate_uses(self):
+        from ember_cost import suggested_floors
+        self.assertEqual(suggested_floors(11.4,"Office (B, IIB)"),3)
+        self.assertEqual(suggested_floors(6,"Home (R-3, VB)"),2)
+        self.assertIsNone(suggested_floors(12,"Warehouse (S-1, IIB)"))
+        self.assertIsNone(suggested_floors(None,"Office (B, IIB)"))
+        self.assertIsNone(suggested_floors(float("nan"),"Office (B, IIB)"))
