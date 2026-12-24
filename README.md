@@ -13,7 +13,16 @@ ACQUISITION WORKFLOW
 
 Data provenance: https://hazards.fema.gov/nri/ (bundled county snapshot; exact release date not recorded). The screening timestamp refers to the processing time, not the source vintage. Coordinates, financial values, and addresses are session-only until a customer saves a reviewed record to the configured private workspace. Address lookup and optional detailed checks send inputs to third-party sources as disclosed in the app. Real customer data should only be entered after deployment privacy/security review.
 
-TESTS: python -m unittest -v test_ember_screen test_ember_acquisition
+COMMERCIAL PILOT AND DUE DILIGENCE
+
+- Open Pilot demo to show a fictional multi-state portfolio; ratings are loaded from the bundled FEMA county snapshot at runtime, and unavailable matches remain unrated. No demo candidates are saved or customer data overwritten.
+- Download the executive PDF and full CSV; the PDF includes the full portfolio aggregates plus up to 12 queue entries, not a complete site-by-site risk determination. The value calculator is an adjustable labor-cost what-if, not measured savings.
+- After saving real candidate sites, open Due diligence. Filter attention items; record location, value, local hazard and follow-up review checks and notes. "Reviewed" requires all four checks but is a user attestation, not approval or proof of safety. Updates use the existing workspace save/revision system.
+- A private workspace follows its existing sharing/access permissions. Review notes are excluded from executive PDF and review CSV but are included in saved workspace data, including existing authorized workspace/API access. No customer information goes into the demo.
+- Set optional EMBER_PILOT_URL to an operator-approved HTTPS contact or booking page to expose a pilot request button; without it the demo uses existing plan and screening links. No new email, booking, pricing, payment or hosting service is activated.
+- See SALES_PLAYBOOK.md for a prospect demo and pilot checklist.
+
+TESTS: python -m unittest -v test_ember_screen test_ember_acquisition test_ember_commercial test_ember_sales
 The tests use synthetic inputs; they do not validate the source data, live geocoder, account storage or full Streamlit deployment.
 
 RUN IN VS CODE

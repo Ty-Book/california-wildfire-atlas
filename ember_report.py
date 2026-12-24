@@ -23,7 +23,7 @@ def report(p):
     where=p.get("place",p["county"]+" County, CA")
     def top(page):
         box(0,664,612,128,navy);box(0,660,612,4,orange)
-        label(40,757,"EMBERATLAS   /   PROPERTY INTELLIGENCE",10,True,orange)
+        label(40,757,"EMBERATLAS   /   EXAMPLE PROPERTY" if p.get("demo") else "EMBERATLAS   /   PROPERTY INTELLIGENCE",10,True,orange)
         label(471,757,date.today().isoformat(),10,False,"#ffffff")
         label(40,712,p["name"],19,True,"#ffffff",530)
         label(40,684,f"{where}     /     {p['lat']:.5f}, {p['lon']:.5f}     /     {p['month']}",10,False,"#cbdce3")

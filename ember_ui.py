@@ -15,12 +15,13 @@ import ember_value
 import national as us
 import ember_screen as screening
 import ember_acquisition as acquisition
+import ember_sales as sales
 from ember_report import report
 
 S=st.session_state
 ROOT=Path(__file__).parent
 MONTHS=list(calendar.month_abbr)[1:]
-PAGES=["Dashboard","Acquisition screening","Property analysis","My properties","Site comparison","Risk explorer","Live incidents","Reports","Alerts","Account"]
+PAGES=["Dashboard","Pilot demo","Acquisition screening","Property analysis","My properties","Due diligence","Site comparison","Risk explorer","Live incidents","Reports","Alerts","Account"]
 DEMO=[("Santa Rosa • North",38.485,-122.718,3800000),("Placerville • West",38.723,-120.819,2100000),("San Diego • Inland",32.921,-117.097,5100000)]
 def esc(v):
     return html.escape(str(v))
@@ -159,9 +160,9 @@ def nav(is_admin):
     with st.sidebar:
         ui('<div class="brand"><svg width="36" height="40" viewBox="0 0 40 44"><path fill="#ff945b" d="M19 0 Q38 17 36 28 A16 16 0 1 1 5 23 L12 13 14 23 Q23 13 19 0"/><path fill="#101d26" d="M9 34 L20 18 32 34 22 27 19 30 16 28Z"/></svg><span>Ember<b>Atlas</b></span></div>')
         labels=PAGES+ (["Business prospects"] if is_admin else [])
-        for i,(s,icon) in enumerate(zip(labels,["dashboard","upload_file","location_on","domain","compare_arrows","map","local_fire_department","description","notifications","person","work"])):
-            if i in (0,5,7,10):
-                ui('<div class="eyebrow">'+{0:"Workspace",5:"Intelligence",7:"Manage",10:"Prospecting"}[i]+'</div>')
+        for i,(s,icon) in enumerate(zip(labels,["dashboard","play_circle","upload_file","location_on","domain","checklist","compare_arrows","map","local_fire_department","description","notifications","person","work"])):
+            if i in (0,7,9,12):
+                ui('<div class="eyebrow">'+{0:"Workspace",7:"Intelligence",9:"Manage",12:"Prospecting"}[i]+'</div>')
             st.button(s,icon=f":material/{icon}:",type="primary" if S.page==s else "tertiary",width="stretch",on_click=goto,args=(s,))
         st.divider()
         st.caption("Private workspace" if S.uid else "Demo workspace · Session only. Use public addresses. Reloading clears saved sites.")
@@ -333,11 +334,12 @@ def property_page():
     else:
         st.caption("Illustrative locations and values for exploring the dashboard.")
         for col,(name,y,x,v) in zip(st.columns(3),DEMO):
-            if col.button(name,width="stretch"):select_site(name,y,x,v)
+            if col.button(name,width="stretch"):select_site(name,y,x,v,demo=True)
     if not S.get("active"):
         st.info("Choose a location above to see fire history, station proximity and financial scenarios.")
         return
     site=S.active
+    if site.get("demo"):st.warning("Example site and illustrative value. Not a real property valuation.")
     with st.container(border=True):
         title(site["name"])
         st.caption(f"{location_label(site)} · {site['lat']:.5f}, {site['lon']:.5f}")
@@ -395,11 +397,14 @@ def property_page():
     with b:button("Create report","Reports",site)
     with c:button("Compare sites","Site comparison")
 
-def select_site(name,y,x,value=0,matched=False,rounded=False):
+def select_site(name,y,x,value=0,matched=False,rounded=False,demo=False):
     try:
         site=new_site(name,y,x,value,30)
         site["matched"]=matched
         site["rounded"]=rounded
+        if demo:
+            site["demo"]=True
+            site["valuation"]={"basis":"Illustrative demo assumption","manual":True}
         if not value and not rounded:
             with st.spinner("Finding the building footprint and pricing records…"):
                 site["pricing"]=ember_value.lookup(site)
@@ -444,12 +449,12 @@ def portfolio(compare=False):
         if st.button("Explore examples"):
             if compare:S.examples=True
             else:
-                demo=[new_site(*row,30) for row in DEMO]
+                demo=[{**new_site(*row,30),"demo":True,"valuation":{"basis":"Illustrative demo assumption","manual":True}} for row in DEMO]
                 commit({**S.workspace,"sites":demo})
             st.rerun()
         button("Analyze a property","Property analysis")
         if not compare or not S.get("examples"):return
-        sites=[new_site(*row,30) for row in DEMO]
+        sites=[{**new_site(*row,30),"demo":True,"valuation":{"basis":"Illustrative demo assumption","manual":True}} for row in DEMO]
         st.caption("Example comparison · Values and locations are illustrative.")
     if compare:
         chosen=st.multiselect("Locations",range(len(sites)),default=list(range(min(3,len(sites)))),format_func=lambda i:f"{i+1} · {sites[i]['name']}",max_selections=5)
@@ -462,6 +467,7 @@ def portfolio(compare=False):
     cards(("Higher-rated county sites",m["high_count"],"Top two FEMA classes"),
           ("Supplied / confirmed value",f"${m['high_value']:,.0f}" if m["priced"] else "Unavailable","In higher-rated counties, not expected loss"),
           ("Unrated sites",m["unrated_count"],"Requires additional review"))
+    if not compare:button("Open due diligence & executive reports","Due diligence",primary=True)
     results=portfolio_table(sites)
     if compare:
         for national,title_text in [(True,"USFS · Nearby fire origins, 1992–2024"),(False,"California · County recurrence, 1976–2025")]:
@@ -548,6 +554,7 @@ def checkout(product,site=""):
 
 def reports():
     banner("Property reports","Generate a two-page PDF with a seasonal chart, loss scenario, site conditions, limitations and sources.")
+    button("Create a portfolio executive brief","Due diligence",primary=True)
     sites=S.workspace["sites"]
     items={p["id"]:p for p in sites}
     if S.get("active"):items[S.active["id"]]=S.active
@@ -582,7 +589,10 @@ def account():
                 title(name)
                 st.metric("Monthly",f"${price}")
                 st.write(f"{limit:,} saved properties")
-                st.caption("Acquisition screening · Property reports · Incident monitoring")
+                st.caption("Acquisition screening · Review queue · Portfolio briefs")
+                if name=="Starter":st.write("Individual workspace")
+                if name in ("Professional","Enterprise"):st.write("View-only team sharing")
+                if name=="Enterprise":st.caption("Read-only API when configured")
                 if S.tier=="Preview":checkout(name)
     if S.uid and S.get("customer"):checkout("Manage")
     if not S.uid:
@@ -661,6 +671,8 @@ def run():
                     goto("Property analysis")
                     st.rerun()
             else:st.warning("No saved directory match. Use the exact ID from the Account column.")
+    elif S.page=="Pilot demo":sales.demo(banner,cards,title,button,us.locate,county_context)
+    elif S.page=="Due diligence":sales.review(banner,cards,title,button,commit,county_context,location_label)
     elif S.page=="Acquisition screening":acquisition.render(banner,cards,title,button,map_view,commit,us.locate,feed.lookup,atlas.county_at)
     elif S.page=="Property analysis":property_page()
     elif S.page=="My properties":portfolio()
@@ -670,6 +682,9 @@ def run():
     elif S.page=="Alerts":incident_page(True)
     elif S.page=="Account":account()
     else:
+        a,b=st.columns(2)
+        with a:button("Explore the commercial demo","Pilot demo",primary=True)
+        with b:button("Open due diligence workspace","Due diligence")
         us.dashboard(banner,cards,button)
         if S.workspace["sites"]:portfolio_table(S.workspace["sites"])
     st.stop()
