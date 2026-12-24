@@ -1,6 +1,20 @@
-CALIFORNIA WILDFIRE ATLAS — QUICK START
+EMBERATLAS — COMMERCIAL PROPERTY ACQUISITION & PORTFOLIO SCREENING
 
-This package includes a SQLite database with 13,892 California fire-perimeter records from 1976–2025 and county boundaries. The app has no CSV uploader and does not require a separate database upload.
+This package includes a SQLite database with 13,892 California fire-perimeter records from 1976–2025 and county boundaries. Historical databases and county snapshots are bundled; no wildfire history upload is required. The acquisition workflow accepts optional customer property CSVs.
+
+ACQUISITION WORKFLOW
+
+1. Open Acquisition screening, download the CSV template and add candidate properties.
+2. Supply name and latitude/longitude, or a US street address. Optional building_value is a user-supplied building replacement value in USD, not the property market price; optional damage_pct defaults to an illustrative 30%.
+3. Screen up to 1,000 rows / 1 MB at a time. Coordinates use local bundled county data. Explicitly opt in before sending address-only rows to the US Census geocoder (20 address-only rows maximum per run). A unique address match is approximate; check the input and mapped point.
+4. Review relative FEMA county rating, score, unresolved and unrated records, and supplied-value totals. Export the screening CSV with provenance and data limitations. Invalid inputs can be downloaded separately.
+5. Review and select candidate sites to save. Plan limits still apply (Preview/Starter 5, Professional 50, Enterprise 1,000). Open saved properties for optional footprint, sale, historical fire, hazard, weather and terrain checks. Imported non-California fire history is unknown until explicitly refreshed.
+6. Compare saved sites or download individual property briefs. Illustrative damage scenarios are assumed damage × supplied building value. Unpriced sites are excluded from monetary totals. County scores are relative context, not parcel risk, a calibrated probability, underwriting guidance or a valuation.
+
+Data provenance: https://hazards.fema.gov/nri/ (bundled county snapshot; exact release date not recorded). The screening timestamp refers to the processing time, not the source vintage. Coordinates, financial values, and addresses are session-only until a customer saves a reviewed record to the configured private workspace. Address lookup and optional detailed checks send inputs to third-party sources as disclosed in the app. Real customer data should only be entered after deployment privacy/security review.
+
+TESTS: python -m unittest -v test_ember_screen test_ember_acquisition
+The tests use synthetic inputs; they do not validate the source data, live geocoder, account storage or full Streamlit deployment.
 
 RUN IN VS CODE
 1. Extract the ZIP.
@@ -35,3 +49,4 @@ CAL FIRE feature service: https://services.arcgis.com/V6ZHFr6zdgNZuVG0/ArcGIS/re
 Census TIGERweb counties: https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer/1
 
 The optional build_database.py refreshes both official source datasets; an internet connection is required.
+

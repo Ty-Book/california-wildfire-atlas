@@ -61,6 +61,10 @@ def report(p):
     label(40,148,"How to read these estimates",12,True)
     label(40,128,"US Forest Service fire occurrence records, 1992–2024. The nearby percentages measure how often at least one fire started within five miles in the indicated month or year. Coverage and point accuracy vary. FEMA county wildfire ratings describe relative area risk. Neither measure predicts building damage." if national else "County percentages estimate at least one recorded wildfire perimeter center in that county in the selected month. The Atlas combines 50 years (65%) with the latest 10 years (35%), smoothed toward the statewide average. Nearby history is the share of years with a center within five miles. Neither estimates the chance of a property burning. Perimeter centers may lie outside burned areas.",10,False,gray,530,5)
     c.showPage();top(2)
+    score=p.get("score")
+    if "rating" in p:
+        label(40,647,f"FEMA county wildfire rating: {p['rating']} | Relative score: {score:.1f}/100" if score is not None else f"FEMA county wildfire rating: {p['rating']} | Score unavailable",10,True,teal)
+        label(40,633,"Bundled NRI snapshot (release date not recorded); county context, not parcel risk.",9,False,gray)
     label(40,618,"Site conditions",17,True)
     info=p["context"]
     label(40,595,info.get("Checked","Optional site data was not requested. Run site checks to include these readings."),10,False,gray)
@@ -75,3 +79,4 @@ def report(p):
     label(40,195,("USFS FPA FOD 7th edition, FEMA National Risk Index and Census county boundaries. " if national else "CAL FIRE / FRAP historical perimeters, 1976–2025. Recommended 2025 local and 2024 state fire hazard zones via ArcGIS. ")+"USGS National Map fire and EMS stations. USGS NLCD 2021 rendered land cover sampled across roughly 600 m, selected classes only. Terrain Tiles via AWS. Optional NWS hourly forecast and U.S. Drought Monitor. Census address matches and map points are approximate. Unclassified or missing data cannot establish safety. Confirm with the local fire authority and qualified professionals. This is not an appraisal, evacuation service or underwriting determination.",10,False,gray,530,9)
     c.save()
     return file.getvalue()
+

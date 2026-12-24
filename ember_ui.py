@@ -13,12 +13,14 @@ import ember_data as feed
 import ember_accounts as accounts
 import ember_value
 import national as us
+import ember_screen as screening
+import ember_acquisition as acquisition
 from ember_report import report
 
 S=st.session_state
 ROOT=Path(__file__).parent
 MONTHS=list(calendar.month_abbr)[1:]
-PAGES=["Dashboard","Property analysis","My properties","Site comparison","Risk explorer","Live incidents","Reports","Alerts","Account"]
+PAGES=["Dashboard","Acquisition screening","Property analysis","My properties","Site comparison","Risk explorer","Live incidents","Reports","Alerts","Account"]
 DEMO=[("Santa Rosa • North",38.485,-122.718,3800000),("Placerville • West",38.723,-120.819,2100000),("San Diego • Inland",32.921,-117.097,5100000)]
 def esc(v):
     return html.escape(str(v))
@@ -157,9 +159,9 @@ def nav(is_admin):
     with st.sidebar:
         ui('<div class="brand"><svg width="36" height="40" viewBox="0 0 40 44"><path fill="#ff945b" d="M19 0 Q38 17 36 28 A16 16 0 1 1 5 23 L12 13 14 23 Q23 13 19 0"/><path fill="#101d26" d="M9 34 L20 18 32 34 22 27 19 30 16 28Z"/></svg><span>Ember<b>Atlas</b></span></div>')
         labels=PAGES+ (["Business prospects"] if is_admin else [])
-        for i,(s,icon) in enumerate(zip(labels,["dashboard","location_on","domain","compare_arrows","map","local_fire_department","description","notifications","person","work"])):
-            if i in (0,4,6,9):
-                ui('<div class="eyebrow">'+{0:"Workspace",4:"Intelligence",6:"Manage",9:"Prospecting"}[i]+'</div>')
+        for i,(s,icon) in enumerate(zip(labels,["dashboard","upload_file","location_on","domain","compare_arrows","map","local_fire_department","description","notifications","person","work"])):
+            if i in (0,5,7,10):
+                ui('<div class="eyebrow">'+{0:"Workspace",5:"Intelligence",7:"Manage",10:"Prospecting"}[i]+'</div>')
             st.button(s,icon=f":material/{icon}:",type="primary" if S.page==s else "tertiary",width="stretch",on_click=goto,args=(s,))
         st.divider()
         st.caption("Private workspace" if S.uid else "Demo workspace · Session only. Use public addresses. Reloading clears saved sites.")
@@ -239,6 +241,8 @@ def california_dashboard():
 
 def new_site(name,y,x,value,damage):
     location=us.locate(y,x)
+    location["rating"]=screening.normalize_rating(location.get("rating"))
+    location["score"]=screening.normalize_score(location.get("score"))
     if location["state"]!="CA":
         s=dict(id=uuid.uuid4().hex,name=name.strip() or location["place"],lat=float(y),lon=float(x),value=int(value),damage=int(damage),context={},**location)
         with st.spinner("Checking 1992–2024 US wildfire records within five miles…"):
@@ -246,17 +250,18 @@ def new_site(name,y,x,value,damage):
     county=atlas.county_at(x,y) or location["county"]
     if not county:
         raise ValueError("Coordinates fall outside the bundled county boundaries. Try a more precise location.")
-    return dict(id=uuid.uuid4().hex,name=name.strip() or f"{county} site",lat=float(y),lon=float(x),county=county,value=int(value),damage=int(damage),context={})
+    return dict(id=uuid.uuid4().hex,name=name.strip() or f"{county} site",lat=float(y),lon=float(x),value=int(value),damage=int(damage),context={},**{**location,"county":county})
 
 def analyze(site):
-    if site.get("nearby"):return us.analyze(site,S.month)
+    if site.get("nearby"):
+        return us.analyze({**site,"rating":screening.normalize_rating(site.get("rating")),"score":screening.normalize_score(site.get("score"))},S.month)
     f,r,s=history()
     y,x=site["lat"],site["lon"]
     nearby=f[feed.distance(y,x,f.latitude,f.longitude)<=5]
     distances=feed.distance(y,x,s.lat,s.lon)
     idx=distances.idxmin()
     rate=r[r.county==site["county"]].sort_values("month")
-    curve=rate.risk_pct.tolist()
+    curve=rate.risk_pct.tolist() if len(rate)==12 else []
     years=nearby.year.nunique()
     info=site["context"]
     actions=["Confirm the parcel boundary and adopted fire zone with the local fire authority before relying on this screening.",
@@ -266,7 +271,7 @@ def analyze(site):
         actions[0]="Prioritize a professional site assessment for this mapped hazard class. Verify the adopted zone and local building requirements."
     if distances.min()>5:
         actions[2]="A mapped station is over five miles away. Confirm actual travel routes, coverage, water supply and response arrangements."
-    return dict(**site,zone=info.get("Zone","Not checked"),station=s.loc[idx,"name"],miles=float(distances.min()),station_lat=float(s.loc[idx,"lat"]),station_lon=float(s.loc[idx,"lon"]),years=years,local=f"{years*2}%",fires=len(nearby),latest=int(nearby.year.max()) if len(nearby) else "None",risk=f"{curve[S.month-1]:.1f}%",index=S.month-1,month=calendar.month_name[S.month],curve=curve,peak=calendar.month_name[int(np.argmax(curve))+1],loss=site["value"]*site["damage"]/100,actions=actions)
+    return dict(**site,zone=info.get("Zone","Not checked"),station=s.loc[idx,"name"],miles=float(distances.min()),station_lat=float(s.loc[idx,"lat"]),station_lon=float(s.loc[idx,"lon"]),years=years,local=f"{years*2}%",fires=len(nearby),latest=int(nearby.year.max()) if len(nearby) else "None",risk=f"{curve[S.month-1]:.1f}%" if curve else "Unavailable",index=S.month-1,month=calendar.month_name[S.month],curve=curve,peak=calendar.month_name[int(np.argmax(curve))+1] if curve else "Unavailable",loss=site["value"]*site["damage"]/100,actions=actions)
 
 def map_view(points,lat,lon,zoom=10,ring=False):
     layer=pdk.Layer("ScatterplotLayer",points,get_position=["lon","lat"],get_fill_color="color",get_radius=50,radius_min_pixels=5,radius_max_pixels=12,pickable=True,auto_highlight=True)
@@ -292,7 +297,7 @@ def asset_map(p):
 def store_site(site):
     current=S.workspace["sites"]
     isnew=not any(a["id"]==site["id"] for a in current)
-    limits={"Preview":5,"Starter":5,"Professional":50,"Enterprise":1000}
+    limits=acquisition.LIMITS
     if isnew and len(current)>=limits[S.tier]:
         st.warning("Workspace limit reached. Review your saved properties or plan.")
         return
@@ -336,6 +341,11 @@ def property_page():
     with st.container(border=True):
         title(site["name"])
         st.caption(f"{location_label(site)} · {site['lat']:.5f}, {site['lon']:.5f}")
+        rating = county_context(site)
+        st.caption(f"FEMA county wildfire rating: {rating['rating']} · Relative score: {rating['score'] if rating['score'] is not None else 'Unavailable'}/100")
+        st.caption("County-level context only. Exact bundled data release is not recorded; this is not parcel risk.")
+        if site.get("acquisition"):
+            st.caption("Location basis: "+site["acquisition"]["coordinate_basis"]+" · Screened UTC: "+site["acquisition"]["screened_utc"])
         a,b=st.columns([1,1],vertical_alignment="bottom")
         with a:month_selector()
         with b:
@@ -371,7 +381,7 @@ def property_page():
     title("Financial exposure")
     site=dict(site)
     value=ember_value.editor(site)
-    damage=st.slider("Assumed damage (%)",0,100,site["damage"],key="damage"+site["id"])
+    damage=st.slider("Assumed damage (%)",0.0,100.0,float(site["damage"]),step=0.1,key="damage"+site["id"])
     site={**site,"value":value,"damage":damage}
     S.active=site
     if value:cards(*[(k,f"${value*rate/100:,.0f}",f"{rate}% damage") for k,rate in [("Lower scenario",10),("Your scenario",damage),("Severe scenario",75)]])
@@ -398,24 +408,39 @@ def select_site(name,y,x,value=0,matched=False,rounded=False):
         S.active=None
         st.warning(str(e))
 
-def portfolio_table(sites):
+def county_context(site):
+    if "rating" in site:
+        loc=site
+    else:
+        try:loc=us.locate(site["lat"],site["lon"])
+        except Exception:loc={}
+    return {"rating":screening.normalize_rating(loc.get("rating")),"score":screening.normalize_score(loc.get("score"))}
+
+def portfolio_table(sites,key="portfolio_export"):
     results=[analyze(p) for p in sites]
     t=pd.DataFrame([{"Property":p["name"],"Location":location_label(p),"Scope":"USFS · 5 mi" if p.get("nearby") else "CA · County","Zone":p["zone"],"Nearby years with records":p["years"],"Nearby historical frequency":p["local"],"Selected month":p["month"],"Historical frequency":p["risk"],"Peak":p["peak"],"Nearest station (mi)":round(p["miles"],1),"Building ($)":p["value"] or None,"Value basis":p.get("valuation",{}).get("basis","User or demo") if p["value"] else "Pending","Last sale ($)":p.get("valuation",{}).get("sale"),"Residential estimate ($)":p.get("valuation",{}).get("market"),"Scenario ($)":p["loss"] if p["value"] else None} for p in results])
+    ratings=[county_context(p) for p in sites]
+    t["FEMA county wildfire rating"]=[r["rating"] for r in ratings]
+    t["FEMA relative score / 100"]=[r["score"] for r in ratings]
+    t["County rating source"]=screening.SOURCE
+    t["County source URL"]=screening.SOURCE_URL
+    t["County data vintage"]="Bundled snapshot; exact release not recorded"
+    t["Location basis"]=[p.get("acquisition",{}).get("coordinate_basis","Existing site; verify coordinates") for p in sites]
     t["History basis"] = ["USFS reported origins within 5 mi, 1992–2024" if p.get("nearby") else "CAL FIRE county perimeter centers, 1976–2025" for p in results]
     t["Scenario basis"] = "Assumed damage fraction × building value; not expected loss"
-    st.caption("Historical frequencies are not property damage probabilities. History methods are not directly comparable.")
+    st.caption("FEMA ratings are relative county context, not parcel-level risk. Historical frequencies are not property damage probabilities; history methods are not directly comparable.")
     st.dataframe(t,hide_index=True,width="stretch")
-    export = t.copy()
-    for col in export.select_dtypes(include=["object","string"]).columns:
-        export[col] = export[col].map(lambda v: "'" + v if isinstance(v,str) and v.lstrip().startswith(("=", "+", "-", "@")) else v)
-    st.download_button("Export portfolio screening CSV", export.to_csv(index=False).encode("utf-8"), "emberatlas_portfolio.csv", "text/csv", key="portfolio_export")
+    st.download_button("Export portfolio screening CSV", screening.csv_bytes(t.astype(object).where(pd.notna(t),None).to_dict("records")), "emberatlas_portfolio.csv", "text/csv", key=key)
     return results
 
 def portfolio(compare=False):
     sites=S.workspace["sites"]
     banner("Site comparison" if compare else "My properties","Compare up to five properties at a time." if compare else "Review building values, nearby history and individual damage scenarios.")
+    if S.get("acquisition_saved"):
+        st.success(f"{S.pop('acquisition_saved')} reviewed candidate sites saved.")
     if len(sites)<(2 if compare else 1):
-        st.info("Save sites from Property analysis, or explore three illustrative California locations.")
+        st.info("Save sites from Property analysis or Acquisition screening, or explore three illustrative California locations.")
+        button("Screen candidate CSV","Acquisition screening")
         if st.button("Explore examples"):
             if compare:S.examples=True
             else:
@@ -433,6 +458,10 @@ def portfolio(compare=False):
     month_selector()
     if any(not p["value"] for p in sites):st.warning("Totals exclude unpriced properties. Open each property to complete its value.")
     cards(("Properties",len(sites),"Selected locations"),("Building value",f"${sum(p['value'] for p in sites):,.0f}","Combined"),("Scenario impact",f"${sum(p['value']*p['damage']/100 for p in sites):,.0f}","All selected scenarios together"))
+    m=screening.summary([{**p,**county_context(p)} for p in sites])
+    cards(("Higher-rated county sites",m["high_count"],"Top two FEMA classes"),
+          ("Supplied / confirmed value",f"${m['high_value']:,.0f}" if m["priced"] else "Unavailable","In higher-rated counties, not expected loss"),
+          ("Unrated sites",m["unrated_count"],"Requires additional review"))
     results=portfolio_table(sites)
     if compare:
         for national,title_text in [(True,"USFS · Nearby fire origins, 1992–2024"),(False,"California · County recurrence, 1976–2025")]:
@@ -526,10 +555,10 @@ def reports():
         button("Analyze a site first","Property analysis",primary=True)
         return
     ids=list(items)
-    idx=ids.index(S.active["id"]) if S.get("active") else 0
+    idx=ids.index(S.active["id"]) if S.get("active") and S.active["id"] in ids else 0
     choice=st.selectbox("Property",ids,index=idx,format_func=lambda k:items[k]["name"]+" · "+k[:4])
     month_selector()
-    p=analyze(items[choice])
+    p={**analyze(items[choice]),**county_context(items[choice])}
     cards(("Mapped hazard",p["zone"],location_label(p)),("Nearby years",p["local"],"Within five miles"),("Scenario",f"${p['loss']:,.0f}" if p["value"] else "Pending",f"{p['damage']}% damage"))
     if not p["value"]:
         st.info("Complete the building value before generating a report.")
@@ -553,7 +582,7 @@ def account():
                 title(name)
                 st.metric("Monthly",f"${price}")
                 st.write(f"{limit:,} saved properties")
-                st.caption("Property reports · Site comparisons · Incident monitoring")
+                st.caption("Acquisition screening · Property reports · Incident monitoring")
                 if S.tier=="Preview":checkout(name)
     if S.uid and S.get("customer"):checkout("Manage")
     if not S.uid:
@@ -577,7 +606,7 @@ def account():
                     if not portfolios:st.info("No shared portfolios.")
                     for owner,properties in portfolios.items():
                         st.text(owner)
-                        if properties:portfolio_table(properties)
+                        if properties:portfolio_table(properties,key="shared_portfolio_"+str(owner))
                 except Exception:st.warning("Shared portfolios could not be loaded.")
         with st.expander("Team access"):
             st.caption("Professional and Enterprise subscribers can grant view access to all saved locations and financial values. Enter verified work emails, one per line. Saving replaces the entire list.")
@@ -632,6 +661,7 @@ def run():
                     goto("Property analysis")
                     st.rerun()
             else:st.warning("No saved directory match. Use the exact ID from the Account column.")
+    elif S.page=="Acquisition screening":acquisition.render(banner,cards,title,button,map_view,commit,us.locate,feed.lookup,atlas.county_at)
     elif S.page=="Property analysis":property_page()
     elif S.page=="My properties":portfolio()
     elif S.page=="Site comparison":portfolio(True)
@@ -643,3 +673,4 @@ def run():
         us.dashboard(banner,cards,button)
         if S.workspace["sites"]:portfolio_table(S.workspace["sites"])
     st.stop()
+

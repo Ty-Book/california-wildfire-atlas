@@ -133,15 +133,16 @@ def usa_map(selected):
 def dashboard(banner,cards,button):
     table=risk()
     records=counts()
-    banner("United States wildfire outlook","Explore county exposure, find facilities and screen properties from Alaska to Florida.","EmberAtlas   /   50 states + Washington, DC")
+    banner("Commercial wildfire screening","Prioritize property acquisitions, review county exposure and manage your portfolio across the United States.","EmberAtlas   /   50 states + Washington, DC")
     names=table.groupby("STUSPS").STATE_NAME.first().to_dict()
-    a,b,c=st.columns([2,1,1],vertical_alignment="bottom")
+    a,b,c,d=st.columns([2,1.3,1,1],vertical_alignment="bottom")
     state=a.selectbox("Geography",[""]+sorted(names,key=names.get),format_func=lambda s:names.get(s,"United States"),key="usa_selection")
     if state:
         table=table[table.STUSPS==state]
         records=records[records.State==state]
-    with b:button("Analyze property","Property analysis",primary=True)
-    with c:
+    with b:button("Screen portfolio","Acquisition screening",primary=True)
+    with c:button("Analyze property","Property analysis")
+    with d:
         def ca_history():
             st.session_state.page="Risk explorer"
             st.session_state.risk_scope="California history"
@@ -264,3 +265,4 @@ def directory(banner,cards,select_site,goto):
     for key in safe.select_dtypes(exclude="number").columns:
         safe[key]=safe[key].map(lambda x:"'"+x if isinstance(x,str) and x.lstrip().startswith(("=","+","-","@")) else x)
     st.download_button("Export current page",safe.to_csv(index=False).encode("utf-8-sig"),f"{state}-facilities-{page}.csv","text/csv")
+
