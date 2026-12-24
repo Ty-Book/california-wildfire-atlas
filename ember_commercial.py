@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from math import isfinite
 
 import ember_screen as screening
+from ember_conditions import context_values
 
 STAGES = ("Not started", "In progress", "Reviewed", "On hold")
 CHECKS = (
@@ -99,11 +100,18 @@ def rows_for(sites, county_context):
             flags.append("Higher county rating")
         if len(review["checks"]) < len(CHECKS):
             flags.append("Review steps pending")
+        context=context_values(site)
+        if context["WHP class"] in ("High","Very high"): flags.append("High local USFS potential")
+        if context["Mapped perimeters"]=="Mapped intersection found": flags.append("Historical perimeter intersects pin")
+        if context["WHP class"] in ("Not requested","Unavailable"): flags.append("Local hazard check pending")
+        val=site.get("valuation") or {}
         row = {"id": site["id"], "name": str(site["name"]),
                "place": site.get("place") or (str(site.get("county", "Unknown")) + " County, CA" if resolved else "Unmatched"),
                "rating": rating, "score": score, "value": value, "damage": damage,
                "scenario": value * damage / 100 if value is not None and damage is not None else None,
                "value_basis": (site.get("valuation") or {}).get("basis", "User or existing site") if value else "Unavailable",
+               "whp":context["WHP class"], "perimeters":context["Mapped perimeters"], "perimeter_year":context["Latest perimeter year"], "condition_checked":context["Checked"],
+               "nsi_id":val.get("nsi_id") if value else None,"nsi_distance":val.get("nsi_distance") if value else None,
                "stage": review["stage"], "checks": len(review["checks"]), "flags": flags,
                "location_resolved": resolved, "demo": bool(site.get("demo") or
                     (site.get("valuation") or {}).get("basis") == "Illustrative demo assumption")}
@@ -131,6 +139,9 @@ def display_records(rows):
     # Customer-entered private notes are intentionally not included.
     return [{"Property": r["name"], "County location": r["place"], "FEMA county rating": r["rating"],
              "Relative score / 100": r["score"], "Building value ($)": r["value"], "Value basis": r["value_basis"],
+             "USFS WHP class (2023, 270 m)":r["whp"], "NIFC historical perimeter":r["perimeters"],
+             "Latest mapped perimeter year":r["perimeter_year"], "Site checks (UTC)":r["condition_checked"],
+             "USACE NSI modeled structure ID":r["nsi_id"], "NSI point distance (m)":r["nsi_distance"],
              "Assumed damage (%)": r["damage"], "Illustrative impact ($)": r["scenario"],
              "Review status (user marked)": r["stage"], "Review steps marked": f"{r['checks']}/{len(CHECKS)}",
              "Review flags": "; ".join(r["flags"]), "Example data": "Yes" if r["demo"] else "No",

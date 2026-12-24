@@ -50,8 +50,11 @@ def report(p):
     label(40,271,f"Building value   ${p['value']:,.0f}    /    Selected damage   {p['damage']}%    /    Gross impact   ${p['loss']:,.0f}",11,True,teal)
     val=p.get("valuation",{})
     source=val.get("basis","User or demo")
-    if val and not val["manual"]:
+    if val.get("method")=="nsi_fullrep":
+        source+=f" | NSI ID {val.get('nsi_id','Unknown')} | {val.get('nsi_area') or 'Unknown'} sq ft modeled | {val.get('nsi_distance','Unknown')} m from pin"
+    elif val and not val.get("manual",True):
         source+=f" | {val['area']*val['floors']:,} sq ft x ${val['rate']:,.2f}/sq ft | {val['use']}"
+    if val.get("method")=="nsi_area":source+=f" | NSI ID {val.get('nsi_id','Unknown')}"
     if val.get("sale"):
         source+=f" | Last sale ${val['sale']:,} ({val['sale_date']})"
     if val.get("market"):source+=f" | RentCast property estimate ${val['market']:,}"
@@ -70,14 +73,14 @@ def report(p):
     info=context_values(p)
     label(40,595,"Checked: "+info["Checked"] if info["Checked"] else "Site checks not requested. Live conditions are not included.",10,False,gray)
     for i,(k,name) in enumerate(FIELDS):
-        y=568-(i%7)*25;x=40+(i//7)*267
+        y=568-(i%8)*23;x=40+(i//8)*267
         label(x,y,name,9,True,teal,width=78);label(x+84,y,info[k],9,False,navy,170,2)
-    label(40,393,"Recommended follow-up",16,True)
+    label(40,380,"Recommended follow-up",16,True)
     for i,s in enumerate(p["actions"]):
-        label(40,363-i*42,"0"+str(i+1),11,True,teal)
-        label(68,363-i*42,s,10,False,navy,494,2)
-    label(40,209,"Sources and limitations",13,True)
-    label(40,195,("USFS FPA FOD 7th edition, FEMA National Risk Index and Census county boundaries. " if national else "CAL FIRE / FRAP historical perimeters, 1976–2025. Recommended 2025 local and 2024 state fire hazard zones via ArcGIS. ")+"USGS National Map fire and EMS stations. USGS NLCD 2021 configured contiguous-US land cover sampled across roughly 600 m, selected classes only. AWS Terrain Tiles, optional NWS hourly forecast and U.S. Drought Monitor. CAL FIRE local zone layers apply only in California; outside California verify adopted local hazard maps. Census address matches and map points are approximate. Unclassified or missing data cannot establish safety. Confirm with the local fire authority and qualified professionals. This is not an appraisal, evacuation service or underwriting determination.",10,False,gray,530,9)
+        label(40,350-i*42,"0"+str(i+1),11,True,teal)
+        label(68,350-i*42,s,10,False,navy,494,2)
+    label(40,210,"Sources and limitations",13,True)
+    label(40,195,("USFS FPA FOD 7th edition, FEMA National Risk Index and Census county boundaries. " if national else "CAL FIRE / FRAP historical perimeters, 1976–2025. Recommended 2025 local and 2024 state fire hazard zones via ArcGIS. ")+"USGS National Map fire and EMS stations. USGS NLCD 2021 configured contiguous-US land cover sampled across roughly 600 m, selected classes only. AWS Terrain Tiles, NWS hourly forecast and U.S. Drought Monitor. USFS 2023 WHP (270 m class) is not a probability. NIFC historical polygon intersection is not proof of damage; history is incomplete. USACE NSI values are modeled building replacement estimates, not verified records. CAL FIRE local zone layers apply only in California; outside California verify adopted local hazard maps. Census address matches and map points are approximate. Unclassified or missing data cannot establish safety. Confirm with the local fire authority and qualified professionals. This is not an appraisal, evacuation service or underwriting determination.",9,False,gray,530,12)
     c.save()
     return file.getvalue()
 

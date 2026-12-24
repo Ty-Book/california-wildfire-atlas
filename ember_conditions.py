@@ -18,6 +18,8 @@ FIELDS = (
     ("Developed", "Developed"), ("Drought", "Drought"),
     ("Forecast", "Forecast"), ("Wind", "Wind"), ("Humidity", "Humidity"),
     ("Forecast hour", "Forecast hour"),
+    ("WHP class", "USFS WHP class"), ("Mapped perimeters", "Fire perimeter"),
+    ("Latest perimeter year", "Perimeter year"),
 )
 GROUPS = {
     "terrain": ("Elevation","Slope"),
@@ -25,13 +27,15 @@ GROUPS = {
     "drought": ("Drought",),
     "land": ("Forest","Shrub","Grass","Developed"),
     "hazard": ("Zone","Zone layer"),
+    "whp": ("WHP class",), "perimeters": ("Mapped perimeters","Latest perimeter year"),
 }
 OBSERVATIONS = tuple(k for k,_ in FIELDS if k != "Zone layer")
 
 SOURCES = (
     "Elevation and slope: AWS Terrain Tiles; weather: NWS; drought: US Drought Monitor; "
     "land cover: configured 2021 NLCD layer (contiguous US); local hazard zone: CAL FIRE (CA only). "
-    "Availability varies by source and location."
+    "USFS 2023 Wildfire Hazard Potential (270 m class); NIFC historical mapped fire perimeter polygons. "
+    "WHP measures potential, not a probability; mapped history is incomplete and intersection does not establish that a structure burned. Availability varies by source and location."
 )
 
 

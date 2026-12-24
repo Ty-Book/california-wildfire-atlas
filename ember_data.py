@@ -7,6 +7,7 @@ import math
 from us_registry import STATES
 from ember_conditions import GROUPS, ZONE_NOT_COVERED, LAND_NOT_COVERED
 import requests
+import ember_evidence as evidence
 import numpy as np
 import pandas as pd
 from PIL import Image
@@ -114,12 +115,18 @@ def land(y,x):
         raise ValueError()
     return {k:f"{sum(c in palette for c in colors)/len(colors):.0%}" for k,palette in classes.items()}
 
+def whp(y,x):
+    return evidence.whp(y,x,retrieve)
+
+def perimeters(y,x):
+    return evidence.perimeters(y,x,retrieve)
+
 def enrich(y,x,state=""):
     # The same national source jobs run for California and all other states.
     # Local CAL FIRE hazard zones and the configured CONUS land-cover layer
     # have explicit geographic coverage limits.
     state=(state or "").upper()
-    jobs={"terrain":terrain,"weather":weather,"drought":drought}
+    jobs={"terrain":terrain,"weather":weather,"drought":drought,"whp":whp,"perimeters":perimeters}
     if state not in ("AK","HI"):jobs["land"]=land
     if state=="CA":jobs["hazard"]=hazard
     result={"Checked":datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
@@ -128,7 +135,7 @@ def enrich(y,x,state=""):
             if group=="hazard" and state and state!="CA":result[field]=ZONE_NOT_COVERED
             elif group=="land" and state in ("AK","HI"):result[field]=LAND_NOT_COVERED
             else:result[field]=NODATA
-    with ThreadPoolExecutor(5) as pool:
+    with ThreadPoolExecutor(7) as pool:
         futures={group:pool.submit(fn,y,x) for group,fn in jobs.items()}
         for group,f in futures.items():
             try:

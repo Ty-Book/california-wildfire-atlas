@@ -89,12 +89,12 @@ def executive_report(rows, demo=False):
     detail=[head]
     for r in rows[:12]:
         detail.append([p(r["name"]+" / "+r["place"],"EACell"),
-                       p(r["rating"],"EACell"),
-                       p(money(r["value"]),"EACell"),
+                       p(r["rating"]+" | WHP: "+r.get("whp","Not requested"),"EACell"),
+                       p(money(r["value"])+" | "+r["value_basis"],"EACell"),
                        p(f'{r["stage"]} ({r["checks"]}/4); ' + ("; ".join(r["flags"]) or "No listed flags"),"EACell")])
     flow += [table(detail,[170,99,99,172]),
              p("Recommended next steps", "EASection"),
-             p("Confirm parcel boundaries and adopted local hazard maps; obtain a qualified site assessment when appropriate; verify building replacement costs; document mitigation and insurance review. Missing or low county-level data never establishes property safety."),
+             p("USFS 2023 WHP at 270 m is a relative hazard class, not probability; NIFC mapped perimeter records are incomplete. USACE NSI estimates are modeled, not verified building records. Confirm parcel boundaries and adopted local hazard maps; obtain a qualified site assessment when appropriate; verify building replacement costs; document mitigation and insurance review. Missing or low county-level data never establishes property safety."),
              p("Confidentiality: the brief contains the selected property names and financial inputs, but excludes private review notes. Share only with authorized recipients.")]
     doc.build(flow, onFirstPage=frame, onLaterPages=frame)
     return out.getvalue()

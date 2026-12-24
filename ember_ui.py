@@ -323,11 +323,11 @@ def fetch_site_conditions(site):
     return fresh
 
 def condition_disclosure():
-    st.caption("Optional checks send site coordinates to the National Weather Service, US Drought Monitor (ArcGIS), AWS terrain tiles and the configured USGS/MRLC land-cover service. CAL FIRE mapped local hazard zones are queried only in California. Source coverage and availability vary.")
+    st.caption("Optional checks send site coordinates to the National Weather Service, US Drought Monitor (ArcGIS), AWS terrain tiles the configured USGS/MRLC land-cover service, USFS hazard imagery and NIFC historical perimeter service. CAL FIRE mapped local hazard zones are queried only in California. Source coverage and availability vary.")
 
 def property_page():
     banner("Property analysis","Start with an address, enter map coordinates or explore an example site.","01    /    Site screening")
-    st.caption("Analyzing an address or point sends coordinates to the US Forest Service and FEMA footprint service and, in Los Angeles County, the assessor. "+("Matched street addresses also go to RentCast." if os.getenv("RENTCAST_API_KEY") else ""))
+    st.caption("Analyzing an address or point sends coordinates to the US Forest Service, FEMA footprint service, USACE National Structure Inventory and, in Los Angeles County, the assessor. "+("Matched street addresses also go to RentCast." if os.getenv("RENTCAST_API_KEY") and os.getenv("RENTCAST_ENABLE_PAID_LOOKUPS")=="yes" else ""))
     mode=st.radio("Find a location",["Street address","Coordinates","Example sites"],horizontal=True,label_visibility="collapsed")
     if mode=="Street address":
         with st.form("lookup"):
@@ -395,6 +395,8 @@ def property_page():
         else:st.caption(f"Peak county month · {p['peak']}. Some wildfire perimeters extend beyond the circle. Centers can fall outside burned areas.")
     title("Site conditions")
     readings=conditions.context_values(p)
+    cards(("Local USFS hazard potential",readings["WHP class"],"270 m · 2023 model, not probability"),("Historical fire perimeter",readings["Mapped perimeters"],"Mapped polygon at selected pin"))
+    st.caption("[USFS wildfire hazard methodology](https://doi.org/10.2737/RDS-2015-0047-4) · [NIFC historical perimeter source](https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/InterAgencyFirePerimeterHistory_All_Years_View/FeatureServer/0). Historical mapping is incomplete; a mapped intersection is not evidence of structural damage.")
     st.caption("Checked: "+readings["Checked"] if readings["Checked"] else "Live site conditions have not been requested.")
     st.dataframe(pd.DataFrame([(label,readings[key]) for key,label in conditions.FIELDS],columns=["Indicator","Reading"]),hide_index=True,width="stretch")
     st.caption(conditions.SOURCES+" Land cover is sampled across a roughly 600 m square, not fuel load. Missing or unmatched values do not establish safety.")
@@ -408,6 +410,8 @@ def property_page():
     st.caption("Illustrative gross loss. Excludes insurance, downtime and indirect costs. No expected loss is implied.")
     if not value:st.warning("Damage amounts are unavailable until a positive building value is confirmed.")
     title("Site review checklist")
+    if readings["WHP class"] in ("High","Very high") or readings["Mapped perimeters"]=="Mapped intersection found":
+        st.warning("Local mapped evidence warrants additional review: confirm parcel boundaries, adopted local hazard zones and building exposure with a qualified professional.")
     for item in p["actions"]:st.write("• "+item)
     st.markdown("[CAL FIRE preparedness](https://readyforwildfire.org/) · [USGS National Map](https://www.usgs.gov/programs/national-geospatial-program/national-map) · [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)")
     a,b,c=st.columns(3)
@@ -424,7 +428,7 @@ def select_site(name,y,x,value=0,matched=False,rounded=False,demo=False):
             site["demo"]=True
             site["valuation"]={"basis":"Illustrative demo assumption","manual":True}
         if not value and not rounded:
-            with st.spinner("Finding the building footprint and pricing records…"):
+            with st.spinner("Finding public building footprints and modeled replacement costs…"):
                 site["pricing"]=ember_value.lookup(site)
         S.active=site
     except ValueError as e:

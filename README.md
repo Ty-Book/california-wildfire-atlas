@@ -65,3 +65,9 @@ Census TIGERweb counties: https://tigerweb.geo.census.gov/arcgis/rest/services/T
 
 The optional build_database.py refreshes both official source datasets; an internet connection is required.
 
+
+### Local hazard and national building valuation
+
+Property analysis and prepared property PDFs now query the USFS 2023 Wildfire Hazard Potential categorical raster (270 m, underlying landscape circa 2020) and the NIFC InterAgencyFirePerimeterHistory polygons at the selected coordinates. County context and nearby origin frequencies remain separate. A missing class, no polygon intersection, or nonburnable raster code does not establish a safe structure. The historic perimeter archive is incomplete, and an intersection does not prove damage or the precise burn extent. [USFS metadata](https://doi.org/10.2737/RDS-2015-0047-4) · [NIFC layer](https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/InterAgencyFirePerimeterHistory_All_Years_View/FeatureServer/0).
+
+The public [USACE NSI API](https://www.hec.usace.army.mil/confluence/nsi/technicalreferences/latest/api-reference-guide) is queried around precise property pins. Candidates are filtered to 50 m, displayed with modeled occupancy, total floor area, stories and cost, and require selecting and confirming the intended structure. Apply the documented `fullrep` value only when returned by the API, or use confirmed modeled total floor area with a construction rate. Older records may lack `fullrep`; the depreciated `val_struct` is never substituted. The 2026 NSI is a modeled inventory, not an assessor record or appraisal. Nationwide market/parcel sales are not claimed; LA County assessor sales remain separate. Optional RentCast requests additionally require explicit operator configuration `RENTCAST_ENABLE_PAID_LOOKUPS=yes`; no paid calls are required. Portfolio exports retain the value basis and local evidence when available.
