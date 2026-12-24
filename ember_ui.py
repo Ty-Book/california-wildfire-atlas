@@ -15,6 +15,7 @@ import ember_value
 import national as us
 import ember_screen as screening
 import ember_acquisition as acquisition
+import ember_bulk as bulk
 import ember_sales as sales
 import ember_conditions as conditions
 from ember_report import report
@@ -164,7 +165,7 @@ def nav(is_admin):
         for i,(s,icon) in enumerate(zip(labels,["dashboard","play_circle","upload_file","location_on","domain","checklist","compare_arrows","map","local_fire_department","description","notifications","person","work"])):
             if i in (0,7,9,12):
                 ui('<div class="eyebrow">'+{0:"Workspace",7:"Intelligence",9:"Manage",12:"Prospecting"}[i]+'</div>')
-            st.button(s,icon=f":material/{icon}:",type="primary" if S.page==s else "tertiary",width="stretch",on_click=goto,args=(s,))
+            st.button("Bulk property analysis" if s=="Acquisition screening" else s,icon=f":material/{icon}:",type="primary" if S.page==s else "tertiary",width="stretch",on_click=goto,args=(s,),key="nav_"+s)
         st.divider()
         st.caption("Private workspace" if S.uid else "Demo workspace · Session only. Use public addresses. Reloading clears saved sites.")
         if S.uid and st.button("Sign out"):st.logout()
@@ -398,6 +399,7 @@ def property_page():
     cards(("Local USFS hazard potential",readings["WHP class"],"270 m · 2023 model, not probability"),("Historical fire perimeter",readings["Mapped perimeters"],"Mapped polygon at selected pin"))
     st.caption("[USFS wildfire hazard methodology](https://doi.org/10.2737/RDS-2015-0047-4) · [NIFC historical perimeter source](https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/InterAgencyFirePerimeterHistory_All_Years_View/FeatureServer/0). Historical mapping is incomplete; a mapped intersection is not evidence of structural damage.")
     st.caption("Checked: "+readings["Checked"] if readings["Checked"] else "Live site conditions have not been requested.")
+    if p.get("context",{}).get("Scope"):st.caption(p["context"]["Scope"])
     st.dataframe(pd.DataFrame([(label,readings[key]) for key,label in conditions.FIELDS],columns=["Indicator","Reading"]),hide_index=True,width="stretch")
     st.caption(conditions.SOURCES+" Land cover is sampled across a roughly 600 m square, not fuel load. Missing or unmatched values do not establish safety.")
     title("Financial exposure")
@@ -454,6 +456,12 @@ def portfolio_table(sites,key="portfolio_export"):
     t["County data vintage"]="Bundled snapshot; exact release not recorded"
     t["Location basis"]=[p.get("acquisition",{}).get("coordinate_basis","Existing site; verify coordinates") for p in sites]
     t["History basis"] = ["USFS reported origins within 5 mi, 1992–2024" if p.get("nearby") else "CAL FIRE county perimeter centers, 1976–2025" for p in results]
+    contexts=[conditions.context_values(p) for p in sites]
+    t["USFS WHP class (270 m)"]=[c["WHP class"] for c in contexts]
+    t["NIFC historical perimeter"]=[c["Mapped perimeters"] for c in contexts]
+    t["Latest perimeter year"]=[c["Latest perimeter year"] for c in contexts]
+    t["Site evidence checked UTC"]=[c["Checked"] for c in contexts]
+    t["Unconfirmed bulk construction scenario ($)"]=[p.get("bulk_analysis",{}).get("footprint",{}).get("proposal") for p in sites]
     t["Scenario basis"] = "Assumed damage fraction × building value; not expected loss"
     st.caption("FEMA ratings are relative county context, not parcel-level risk. Historical frequencies are not property damage probabilities; history methods are not directly comparable.")
     st.dataframe(t,hide_index=True,width="stretch")
@@ -489,7 +497,12 @@ def portfolio(compare=False):
     cards(("Higher-rated county sites",m["high_count"],"Top two FEMA classes"),
           ("Supplied / confirmed value",f"${m['high_value']:,.0f}" if m["priced"] else "Unavailable","In higher-rated counties, not expected loss"),
           ("Unrated sites",m["unrated_count"],"Requires additional review"))
-    if not compare:button("Open due diligence & executive reports","Due diligence",primary=True)
+    if not compare:
+        a,b=st.columns(2)
+        with a:button("Open due diligence & executive reports","Due diligence",primary=True)
+        with b:button("Run bulk property analysis","Acquisition screening")
+        # Export saved coordinates and supplied values to rescreen the portfolio.
+        st.download_button("Download saved properties for bulk screening",screening.csv_bytes([{"name":p["name"],"address":"","latitude":p["lat"],"longitude":p["lon"],"building_value":p["value"] if p["value"] else "","damage_pct":p["damage"]} for p in sites if not p.get("rounded")]),"emberatlas-saved-properties.csv","text/csv")
     results=portfolio_table(sites)
     if compare:
         for national,title_text in [(True,"USFS · Nearby fire origins, 1992–2024"),(False,"California · County recurrence, 1976–2025")]:
@@ -603,6 +616,7 @@ def reports():
         status=conditions.readings_summary(site)
     if status["checked"]:
         st.caption(f"Checked {status['checked']} · {status['available']} of {status['applicable']} applicable condition readings returned.")
+        if site.get("context",{}).get("Scope"):st.caption(site["context"]["Scope"]+". Refresh to request all applicable site conditions.")
         readings=conditions.context_values(site)
         with st.expander("Preview site conditions",expanded=True):
             st.dataframe(pd.DataFrame([(label,readings[key]) for key,label in conditions.FIELDS],columns=["Indicator","Reading"]),hide_index=True,width="stretch")
@@ -720,7 +734,8 @@ def run():
             else:st.warning("No saved directory match. Use the exact ID from the Account column.")
     elif S.page=="Pilot demo":sales.demo(banner,cards,title,button,us.locate,county_context)
     elif S.page=="Due diligence":sales.review(banner,cards,title,button,commit,county_context,location_label)
-    elif S.page=="Acquisition screening":acquisition.render(banner,cards,title,button,map_view,commit,us.locate,feed.lookup,atlas.county_at)
+    elif S.page=="Acquisition screening":acquisition.render(banner,cards,title,button,map_view,commit,us.locate,feed.lookup,atlas.county_at,
+        lambda row:bulk.inspect(row,feed.whp,feed.perimeters,ember_value.building,ember_value.use_for,ember_value.RATES))
     elif S.page=="Property analysis":property_page()
     elif S.page=="My properties":portfolio()
     elif S.page=="Site comparison":portfolio(True)
@@ -731,7 +746,7 @@ def run():
     else:
         a,b=st.columns(2)
         with a:button("Explore the commercial demo","Pilot demo",primary=True)
-        with b:button("Open due diligence workspace","Due diligence")
+        with b:button("Bulk property analysis","Acquisition screening")
         us.dashboard(banner,cards,button)
         if S.workspace["sites"]:portfolio_table(S.workspace["sites"])
     st.stop()

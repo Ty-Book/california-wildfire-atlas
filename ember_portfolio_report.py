@@ -83,7 +83,7 @@ def executive_report(rows, demo=False):
         return t
     flow += [table(dist,[400,140]), p("Source: FEMA National Risk Index, bundled county snapshot; exact release not recorded. https://hazards.fema.gov/nri/"),
              PageBreak(), p("Property review queue", "EAHeader"),
-             p("Up to 12 sites shown in workflow order: open reviews with missing inputs first, then higher-rated counties, then other locations. The order is not a parcel risk ranking. Export CSV for all properties. Review status is a user attestation, not verified by EmberAtlas."),
+             p("Up to 12 sites shown in workflow order: open reviews with missing inputs first, then local mapped evidence, higher-rated counties, and other locations. The order is not a parcel risk ranking. Export CSV for all properties. Review status is a user attestation, not verified by EmberAtlas."),
              p(f"Showing {min(12,len(rows))} of {len(rows)} properties.", "EABody")]
     head=[p(x,"EATableHeader") for x in ("Property / county","County rating","Building value","Review / checks")]
     detail=[head]

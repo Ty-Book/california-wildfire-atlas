@@ -72,7 +72,7 @@ def report(p):
         label(40,633,"Bundled NRI snapshot (release date not recorded); county context, not parcel risk.",9,False,gray)
     label(40,618,"Site conditions",17,True)
     info=context_values(p)
-    label(40,595,"Checked: "+info["Checked"] if info["Checked"] else "Site checks not requested. Live conditions are not included.",10,False,gray)
+    label(40,595,("Checked: "+info["Checked"]+(" | Bulk evidence only" if p.get("context",{}).get("Scope") else "")) if info["Checked"] else "Site checks not requested. Live conditions are not included.",10,False,gray)
     for i,(k,name) in enumerate(FIELDS):
         y=568-(i%8)*23;x=40+(i//8)*267
         label(x,y,name,9,True,teal,width=78);label(x+84,y,info[k],9,False,navy,170,2)

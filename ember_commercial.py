@@ -101,8 +101,11 @@ def rows_for(sites, county_context):
         if len(review["checks"]) < len(CHECKS):
             flags.append("Review steps pending")
         context=context_values(site)
-        if context["WHP class"] in ("High","Very high"): flags.append("High local USFS potential")
-        if context["Mapped perimeters"]=="Mapped intersection found": flags.append("Historical perimeter intersects pin")
+        bulk_info=site.get("bulk_analysis") or {}
+        if (context["WHP class"] in ("High","Very high") or bulk_info.get("whp") in ("High","Very high")): flags.append("High local USFS potential")
+        if context["Mapped perimeters"]=="Mapped intersection found" or bulk_info.get("perimeters")=="Mapped intersection found": flags.append("Historical perimeter intersects pin")
+        if bulk_info.get("failures"):flags.append("Incomplete bulk source results")
+        if bulk_info.get("footprint",{}).get("proposal") and not value:flags.append("Unconfirmed bulk construction scenario")
         if context["WHP class"] in ("Not requested","Unavailable"): flags.append("Local hazard check pending")
         val=site.get("valuation") or {}
         row = {"id": site["id"], "name": str(site["name"]),
@@ -111,6 +114,8 @@ def rows_for(sites, county_context):
                "scenario": value * damage / 100 if value is not None and damage is not None else None,
                "value_basis": (site.get("valuation") or {}).get("basis", "User or existing site") if value else "Unavailable",
                "whp":context["WHP class"], "perimeters":context["Mapped perimeters"], "perimeter_year":context["Latest perimeter year"], "condition_checked":context["Checked"],
+               "bulk_proposal":bulk_info.get("footprint",{}).get("proposal"),"bulk_checked":bulk_info.get("checked",""),
+               "bulk_whp":bulk_info.get("whp","Not requested"),"bulk_perimeters":bulk_info.get("perimeters","Not requested"),
                "nsi_id":val.get("nsi_id") if value else None,"nsi_distance":val.get("nsi_distance") if value else None,
                "stage": review["stage"], "checks": len(review["checks"]), "flags": flags,
                "location_resolved": resolved, "demo": bool(site.get("demo") or
@@ -118,7 +123,7 @@ def rows_for(sites, county_context):
         rows.append(row)
     return sorted(rows, key=lambda r: (r["stage"] == "Reviewed",
         0 if not r["location_resolved"] or r["rating"] == "Unrated" or r["value"] is None or r["damage"] is None
-        else 1 if r["rating"] in screening.HIGH_RATINGS else 2, r["name"].casefold(), r["id"]))
+        else 1 if "High local USFS potential" in r["flags"] or "Historical perimeter intersects pin" in r["flags"] else 2 if r["rating"] in screening.HIGH_RATINGS else 3, r["name"].casefold(), r["id"]))
 
 
 def summarize(rows):
@@ -141,6 +146,8 @@ def display_records(rows):
              "Relative score / 100": r["score"], "Building value ($)": r["value"], "Value basis": r["value_basis"],
              "USFS WHP class (2023, 270 m)":r["whp"], "NIFC historical perimeter":r["perimeters"],
              "Latest mapped perimeter year":r["perimeter_year"], "Site checks (UTC)":r["condition_checked"],
+             "Bulk WHP reading":r.get("bulk_whp"),"Bulk historical perimeter":r.get("bulk_perimeters"),
+             "Bulk checked UTC":r.get("bulk_checked"),"Unconfirmed bulk construction scenario ($)":r.get("bulk_proposal"),
              "USACE NSI modeled structure ID":r["nsi_id"], "NSI point distance (m)":r["nsi_distance"],
              "Assumed damage (%)": r["damage"], "Illustrative impact ($)": r["scenario"],
              "Review status (user marked)": r["stage"], "Review steps marked": f"{r['checks']}/{len(CHECKS)}",

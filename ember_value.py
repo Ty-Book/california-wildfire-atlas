@@ -210,7 +210,7 @@ def editor(site):
     value=auto
     if manual:
         value=st.number_input("Building value (USD)",min_value=0,value=int(site["value"] or auto),step=10000,key=key+"_override")
-    if not use_nsi_area and not manual and auto and (not chosen["inside"] or sum(t["inside"] for t in matches if t["building"]!="Record")>1):
+    if not use_nsi_area and not manual and auto and (not chosen["inside"] or sum(t["inside"] for t in matches if t["building"]!="Record")>1 or (data.get("bulk_review_required") and ident!="Manual")):
         if not st.checkbox("I confirm this is the intended footprint",value=same and bool(v.get("confirmed")),key=prefix+"ok"):
             st.info(f"Preliminary estimate · ${auto:,}. Confirm the match to apply it.")
             value=0

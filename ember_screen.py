@@ -79,6 +79,7 @@ def parse_csv(raw):
                     raise ValueError("Provide an address or both coordinates")
                 rows.append({
                     "row": line, "name": name, "address": address,
+                    "address_source": row.get("address_source", "").strip()[:500],
                     "lat": _number(lat, "Latitude", -90, 90) if lat else None,
                     "lon": _number(lon, "Longitude", -180, 180) if lon else None,
                     "value": int(round(_number(row.get("building_value", "").strip() or 0,
@@ -146,6 +147,29 @@ def screen_rows(rows, locate, lookup=None):
     return results
 
 
+def resolve_pending(results, locate, lookup, limit=MAX_ADDRESS_ROWS):
+    """Resolve the next bounded address-only batch, preserving prior matches.
+
+    This is a separate opt-in operation; failed/ambiguous matches require corrected
+    coordinates or a deliberately restarted run rather than background retries.
+    """
+    if not isinstance(limit,int) or not 1<=limit<=MAX_ADDRESS_ROWS:
+        raise ValueError(f"Maximum {MAX_ADDRESS_ROWS} address lookups per batch.")
+    pending=[r for r in results if r.get("status") in ("Address lookup not enabled","Address lookup pending") and r.get("lat") is None][:limit]
+    if not pending:return list(results)
+    checked=screen_rows(pending,locate,lookup)
+    pending_ids={r["row"] for r in pending}
+    seen={site_key(r) for r in results if r["row"] not in pending_ids and r.get("status")=="Ready for location review"}
+    updates={}
+    for r in checked:
+        if r["status"]=="Ready for location review":
+            key=site_key(r)
+            if key in seen:r={**r,"status":"Duplicate name and coordinates"}
+            else:seen.add(key)
+        updates[r["row"]]=r
+    return [updates.get(r["row"],r) for r in results]
+
+
 def ready(rows):
     return [r for r in rows if r.get("status") == "Ready for location review"]
 
@@ -175,7 +199,7 @@ def safe_cell(value):
 def result_rows(rows):
     return [{
         "Row": r["row"], "Property": r["name"], "Input address": r["address"],
-        "Matched address": r["matched_address"], "Latitude": r["lat"], "Longitude": r["lon"],
+        "Matched address": r["matched_address"], "Supplied address source":r.get("address_source",""), "Latitude": r["lat"], "Longitude": r["lon"],
         "Status": r["status"], "Coordinate basis": r["coordinate_basis"],
         "State": r["state"], "County": r["county"], "County FIPS": r["fips"],
         "FEMA wildfire rating": r["rating"], "FEMA relative score / 100": r["score"],
@@ -204,7 +228,7 @@ def saved_site(row, site_id, california_county=None):
     site = {k: row[k] for k in ("name", "lat", "lon", "value", "damage", "state", "county",
                                 "fips", "place", "rating", "score")}
     site.update(id=site_id, context={}, matched=False, rounded=False,
-                acquisition={"address": row["address"], "coordinate_basis": row["coordinate_basis"],
+                acquisition={"address": row["address"],"address_source":row.get("address_source",""), "coordinate_basis": row["coordinate_basis"],
                              "matched_address": row["matched_address"], "screened_utc": row["checked"]},
                 valuation={"basis": "User supplied (CSV)", "manual": True} if row["value"] else {})
     if row["state"] == "CA":
