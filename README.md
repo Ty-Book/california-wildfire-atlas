@@ -1,3 +1,13 @@
+# HazardScope | US natural hazard screening
+
+Run `python hazards.py` from the project root before opening **All hazards** on a fresh checkout. This downloads public FEMA county attributes only. No site coordinates or customer inputs leave the app for this refresh. The default-branch public refresh workflow also runs this command daily. Development branches do not receive scheduled snapshots.
+
+- Browse any bundled county or select a saved property. Confirm the county for rounded or approximate locations.
+- Compare counties within one hazard. Download the comparison CSV or a county and portfolio PDF or CSV. The portfolio counts sites, including multiple sites in one county. Never multiply county losses by site count.
+- Source [FEMA National Risk Index](https://services.arcgis.com/XG15cJAlne2vxtgt/arcgis/rest/services/National_Risk_Index_Counties/FeatureServer/0). Release and successful retrieval time are separate. Scores compare community risk. Event counts can be fractional. Annualized frequency can represent days or events depending on hazard. Do not treat it as a probability. Expected annual loss includes modeled consequences beyond building damage.
+- The refresh checks exact county and state matches, a single release, recognized ratings and metric ranges before replacing the snapshot. Missing values remain blank. Review future schema changes before adding fields. Run `python -m unittest test_hazards test_ember_updates` for regression checks.
+- Property-level evidence, local history, alerts and existing specialist reports remain wildfire-focused. Existing EmberAtlas module names and configuration keys remain compatible.
+
 EMBERATLAS — COMMERCIAL PROPERTY ACQUISITION & PORTFOLIO SCREENING
 
 This package includes a SQLite database with 13,892 California fire-perimeter records from 1976–2025 and county boundaries. Historical databases and county snapshots are bundled; no wildfire history upload is required. The acquisition workflow accepts optional customer property CSVs.
