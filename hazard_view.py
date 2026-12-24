@@ -69,6 +69,7 @@ def render(us,sites,banner):
     except Exception:
         st.warning("No validated county snapshot available. Site checks above remain independent.")
         return
+    rows=data["rows"]
     table=us.risk()
     if data["source"]!=h.u.NRI or data["fields"]!=h.FIELDS or set(rows)!=set(table.index):
         st.error("Snapshot mismatch. Refresh FEMA data before using this screen.")
