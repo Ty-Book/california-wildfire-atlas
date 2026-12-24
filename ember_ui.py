@@ -26,7 +26,7 @@ from ember_report_stats import history_detail
 S=st.session_state
 ROOT=Path(__file__).parent
 MONTHS=list(calendar.month_abbr)[1:]
-PAGES=["Dashboard","Pilot demo","Acquisition screening","Property analysis","My properties","Due diligence","Site comparison","Risk explorer","Live incidents","Reports","Alerts","Account","Data freshness"]
+PAGES=["Dashboard","Pilot demo","Acquisition screening","Property analysis","My properties","Due diligence","Site comparison","Risk explorer","Live incidents","Reports","Alerts","Account","Data freshness","All hazards"]
 DEMO=[("Santa Rosa • North",38.485,-122.718,3800000),("Placerville • West",38.723,-120.819,2100000),("San Diego • Inland",32.921,-117.097,5100000)]
 def esc(v):
     return html.escape(str(v))
@@ -111,7 +111,7 @@ def startup():
         st.stop()
     if configured:
         if not st.user.is_logged_in:
-            banner("EmberAtlas","Sign in to access your saved US properties.")
+            banner("HazardScope","Sign in to access your saved US properties.")
             if st.button("Sign in",type="primary"):st.login()
             st.stop()
         try:
@@ -163,11 +163,11 @@ def startup():
 
 def nav(is_admin):
     with st.sidebar:
-        ui('<div class="brand"><svg width="36" height="40" viewBox="0 0 40 44"><path fill="#ff945b" d="M19 0 Q38 17 36 28 A16 16 0 1 1 5 23 L12 13 14 23 Q23 13 19 0"/><path fill="#101d26" d="M9 34 L20 18 32 34 22 27 19 30 16 28Z"/></svg><span>Ember<b>Atlas</b></span></div>')
+        ui('<div class="brand"><svg width="36" height="40" viewBox="0 0 40 44"><path fill="#ff945b" d="M20 2 L40 13 20 24 0 13Z M0 20 L20 31 40 20 40 25 20 36 0 25Z"/><path fill="#101d26" d="M20 8 L29 13 20 18 11 13Z"/></svg><span>Hazard<b>Scope</b></span></div>')
         labels=PAGES+ (["Business prospects"] if is_admin else [])
-        for i,(s,icon) in enumerate(zip(labels,["dashboard","play_circle","upload_file","location_on","domain","checklist","compare_arrows","map","local_fire_department","description","notifications","person","history","work"])):
-            if i in (0,7,9,13):
-                ui('<div class="eyebrow">'+{0:"Workspace",7:"Intelligence",9:"Manage",13:"Prospecting"}[i]+'</div>')
+        for i,(s,icon) in enumerate(zip(labels,["dashboard","play_circle","upload_file","location_on","domain","checklist","compare_arrows","map","local_fire_department","description","notifications","person","history","layers","work"])):
+            if i in (0,7,9,14):
+                ui('<div class="eyebrow">'+{0:"Workspace",7:"Intelligence",9:"Manage",14:"Prospecting"}[i]+'</div>')
             st.button("Bulk property analysis" if s=="Acquisition screening" else s,icon=f":material/{icon}:",type="primary" if S.page==s else "tertiary",width="stretch",on_click=goto,args=(s,),key="nav_"+s)
         st.divider()
         st.caption("Private workspace" if S.uid else "Demo workspace · Session only. Use public addresses. Reloading clears saved sites.")
@@ -216,7 +216,7 @@ def season(series):
 
 def california_dashboard():
     f,r,stations=history()
-    banner("California wildfire outlook","Explore fire history, compare locations and prepare a property brief.","EmberAtlas    /    California    +    58 counties")
+    banner("California wildfire outlook","Explore fire history, compare locations and prepare a property brief.","HazardScope    /    California    +    58 counties")
     a,b,c=st.columns([2,1,1],vertical_alignment="bottom")
     with a:month_selector()
     with b:button("Open risk explorer","Risk explorer")
@@ -726,7 +726,7 @@ def reports():
         if choice not in {s["id"] for s in sites}:st.info("Save this site before purchasing a report.")
         else:checkout("Report",choice)
     else:
-        st.download_button("Download commercial property assessment (PDF)",report(p),file_name=f"EmberAtlas-{choice[:8]}.pdf",mime="application/pdf",type="primary")
+        st.download_button("Download commercial property assessment (PDF)",report(p),file_name=f"HazardScope-{choice[:8]}.pdf",mime="application/pdf",type="primary")
     button("Review property","Property analysis",site)
 
 def account():
@@ -832,8 +832,12 @@ def run():
     elif S.page=="Live incidents":incident_page()
     elif S.page=="Alerts":incident_page(True)
     elif S.page=="Account":account()
+    elif S.page=="All hazards":
+        import hazard_view
+        hazard_view.render(us,S.workspace["sites"],banner)
     elif S.page=="Data freshness":freshness_page()
     else:
+        button("Compare all 18 natural hazards","All hazards",key="hazard_home")
         a,b=st.columns(2)
         with a:button("Explore the commercial demo","Pilot demo",primary=True)
         with b:button("Bulk property analysis","Acquisition screening")
