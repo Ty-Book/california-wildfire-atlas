@@ -60,9 +60,17 @@ def report(site):
                  ("County",money(region.get("county_total")),money(region.get("county_buildings"))),
                  ("State",money(region.get("state_total")),money(region.get("state_buildings"))),
                  ("United States",money(region.get("national_total")),money(region.get("national_buildings")))], [150,195,195]),
-             p("Bundled FEMA NRI snapshot, exact release not recorded. Modeled annual averages across geographic areas; not annual losses for this property. State and US sums use available county values only.","small")]
+             p((region.get("nri_vintage") or s.get("nri_vintage") or "Original bundled FEMA NRI snapshot; exact release not recorded")+". Modeled annual averages across geographic areas; not annual losses for this property. State and US sums use available county values only.","small")]
     if region:
         flow.append(p(f"County rows with total / building loss: state {region.get('state_total_coverage',0)}/{region.get('state_buildings_coverage',0)} of {region.get('state_count',0)}; US {region.get('national_total_coverage',0)}/{region.get('national_buildings_coverage',0)} of {region.get('national_count',0)}.","small"))
+    recent=s.get("recent_archive") or []
+    if recent:
+        flow += [PageBreak(),p("Recent federal wildfire observations","title"),
+                 p("WFIGS year-to-date records captured by the daily archive. These are reported incident points; dates and locations may change. They are not added to the fixed USFS / CAL FIRE recurrence models."),
+                 table(["Year / last checked UTC","Within 1 mi","Within 3 mi","Within 5 mi","Nearest (mi)"],[(f"{a['year']} | {a['checked']}",a["within_1"],a["within_3"],a["within_5"],f"{a['nearest']:.2f}" if a["nearest"] is not None else "None mapped") for a in recent],[195,85,85,85,90]),
+                 p("Archive is cumulative from the first available successful capture and can omit records. A zero count is only zero returned archived observations, not evidence of no fires. Incident distances are to reported points, not the fire edge.")]
+    else:
+        flow.append(p("Newer WFIGS incident archive unavailable in this report. See live incidents and data freshness for the latest successful checks.","small"))
     flow += [PageBreak(),p("Local conditions and emergency access","title"),
              p("Snapshot checked: "+(info["Checked"] or "Not requested")+". "+str((s.get("context") or {}).get("Scope") or "Readings are point or nearby-area observations, not a field inspection.")),
              table(["Indicator","Reading","Indicator","Reading"],[(FIELDS[i][1],info[FIELDS[i][0]],FIELDS[i+1][1],info[FIELDS[i+1][0]]) for i in range(0,len(FIELDS),2)],[104,166,104,166]),
@@ -111,7 +119,7 @@ def report(site):
     for action in s.get("actions",[]):flow.append(p("• "+str(action)))
     flow += [PageBreak(),p("Data provenance and limitations","title"),
              table(["Dataset / origin","Interpretation and limitations"],[
-                 ("FEMA National Risk Index\nhttps://hazards.fema.gov/nri/","Bundled county snapshot, release date unrecorded. Relative wildfire score/rating and modeled expected annual losses are county context only."),
+                 ("FEMA National Risk Index\nhttps://hazards.fema.gov/nri/",(region.get("nri_vintage") or s.get("nri_vintage") or "Original bundled snapshot; release date unrecorded")+". Relative wildfire score/rating and modeled expected annual losses are county context only."),
                  (("USFS FPA FOD 7th edition, 1992–2024" if national else "CAL FIRE / FRAP perimeter records, 1976–2025"),
                   "Five-mile history counts reported fire origins and percent of years with records." if national else "Five-mile history counts perimeter centers; county monthly estimate weights the 50-year series 65% and latest 10 years 35%, smoothed toward statewide average. Centers do not establish burn extent."),
                  ("USFS 2023 WHP, 270 m | https://doi.org/10.2737/RDS-2015-0047-4","Relative landscape potential; no damage probability. Local hazard classes from CAL FIRE apply to California only."),

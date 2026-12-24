@@ -24,6 +24,8 @@ def prepare():
         conn.execute("""CREATE TABLE IF NOT EXISTS ember_notices (
           uid text, site text, incident text, primary key(uid,site,incident))""")
 
+        conn.execute("""CREATE TABLE IF NOT EXISTS ember_monitor_status (
+          id integer primary key, checked timestamptz not null, status text not null)""")
         conn.execute("""CREATE TABLE IF NOT EXISTS ember_shares(
           owner text,member text,primary key(owner,member))""")
         conn.execute("""CREATE TABLE IF NOT EXISTS ember_keys(
@@ -81,32 +83,19 @@ def receipt(customer,token):
         return s.metadata.get("property","")
     return ""
 
+def monitor_status():
+    with connect() as conn:
+        row=conn.execute("SELECT checked,status FROM ember_monitor_status WHERE id=1").fetchone()
+        return {"checked":row[0].isoformat(),"status":row[1]} if row else {}
+
 def monitor():
-    # Explicit operator activation and individual opt-in are both required.
-    if os.getenv("ENABLE_EMAIL")!="yes":
-        return
-    events,stamp=incidents()
-    prepare()
-    with connect() as db:
-        users=db.execute("SELECT uid,email,state FROM ember_accounts WHERE state->>'alerts'='true'").fetchall()
-    for uid,email,state in users:
-        for site in state.get("sites",[]):
-            for e in events:
-                miles=distance(site["lat"],site["lon"],e["lat"],e["lon"])
-                if not e["id"] or miles>state["radius"]:
-                    continue
-                with connect() as db:
-                    if not db.execute("INSERT INTO ember_notices VALUES (%s,%s,%s) ON CONFLICT DO NOTHING RETURNING uid",(uid,site["id"],e["id"])).fetchone():
-                        continue
-                    msg=EmailMessage()
-                    msg["To"],msg["From"],msg["Subject"]=email,os.environ["SMTP_FROM"],"EmberAtlas | Nearby wildfire record"
-                    msg.set_content(f"{site['name']} • {e['name']} is listed {miles:.1f} miles away in NIFC records checked {stamp}. This distance is to a reported point. Data may be delayed. Follow official local alerts and evacuation instructions. https://www.ready.gov/wildfires\nManage alerts at "+os.environ["APP_URL"])
-                    with smtplib.SMTP_SSL(os.environ["SMTP_HOST"],int(os.getenv("SMTP_PORT","465")),timeout=15,context=ssl.create_default_context()) as smtp:
-                        smtp.login(os.environ["SMTP_USER"],os.environ["SMTP_PASSWORD"])
-                        smtp.send_message(msg)
+    # Legacy entry point is dry-run by default. Schedule ember_monitor.py --deliver
+    # only on an explicitly configured private deployment.
+    from ember_monitor import run_monitor
+    return run_monitor(deliver=False)
 
 if __name__=="__main__":
-    monitor()
+    print(monitor())
 
 def provision_team(uid,emails):
     with connect() as conn:
@@ -128,3 +117,4 @@ def api_key(uid,issue):
         conn.execute("DELETE FROM ember_keys WHERE owner=%s",(uid,))
         if issue:conn.execute("INSERT INTO ember_keys(owner,digest) VALUES (%s,%s)",(uid,hashlib.sha256(token.encode()).hexdigest()))
     return token
+

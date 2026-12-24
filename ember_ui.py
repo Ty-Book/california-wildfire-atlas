@@ -18,13 +18,15 @@ import ember_acquisition as acquisition
 import ember_bulk as bulk
 import ember_sales as sales
 import ember_conditions as conditions
+import ember_updates as updates
+import ember_monitor
 from ember_report import report
 from ember_report_stats import history_detail
 
 S=st.session_state
 ROOT=Path(__file__).parent
 MONTHS=list(calendar.month_abbr)[1:]
-PAGES=["Dashboard","Pilot demo","Acquisition screening","Property analysis","My properties","Due diligence","Site comparison","Risk explorer","Live incidents","Reports","Alerts","Account"]
+PAGES=["Dashboard","Pilot demo","Acquisition screening","Property analysis","My properties","Due diligence","Site comparison","Risk explorer","Live incidents","Reports","Alerts","Account","Data freshness"]
 DEMO=[("Santa Rosa • North",38.485,-122.718,3800000),("Placerville • West",38.723,-120.819,2100000),("San Diego • Inland",32.921,-117.097,5100000)]
 def esc(v):
     return html.escape(str(v))
@@ -163,9 +165,9 @@ def nav(is_admin):
     with st.sidebar:
         ui('<div class="brand"><svg width="36" height="40" viewBox="0 0 40 44"><path fill="#ff945b" d="M19 0 Q38 17 36 28 A16 16 0 1 1 5 23 L12 13 14 23 Q23 13 19 0"/><path fill="#101d26" d="M9 34 L20 18 32 34 22 27 19 30 16 28Z"/></svg><span>Ember<b>Atlas</b></span></div>')
         labels=PAGES+ (["Business prospects"] if is_admin else [])
-        for i,(s,icon) in enumerate(zip(labels,["dashboard","play_circle","upload_file","location_on","domain","checklist","compare_arrows","map","local_fire_department","description","notifications","person","work"])):
-            if i in (0,7,9,12):
-                ui('<div class="eyebrow">'+{0:"Workspace",7:"Intelligence",9:"Manage",12:"Prospecting"}[i]+'</div>')
+        for i,(s,icon) in enumerate(zip(labels,["dashboard","play_circle","upload_file","location_on","domain","checklist","compare_arrows","map","local_fire_department","description","notifications","person","history","work"])):
+            if i in (0,7,9,13):
+                ui('<div class="eyebrow">'+{0:"Workspace",7:"Intelligence",9:"Manage",13:"Prospecting"}[i]+'</div>')
             st.button("Bulk property analysis" if s=="Acquisition screening" else s,icon=f":material/{icon}:",type="primary" if S.page==s else "tertiary",width="stretch",on_click=goto,args=(s,),key="nav_"+s)
         st.divider()
         st.caption("Private workspace" if S.uid else "Demo workspace · Session only. Use public addresses. Reloading clears saved sites.")
@@ -258,7 +260,7 @@ def new_site(name,y,x,value,damage):
 
 def analyze(site):
     if site.get("nearby"):
-        return us.analyze({**site,"rating":screening.normalize_rating(site.get("rating")),"score":screening.normalize_score(site.get("score"))},S.month)
+        return us.analyze({**site,**county_context(site)},S.month)
     f,r,s=history()
     y,x=site["lat"],site["lon"]
     fire_distances=feed.distance(y,x,f.latitude,f.longitude)
@@ -366,7 +368,7 @@ def property_page():
         st.caption(f"{location_label(site)} · {site['lat']:.5f}, {site['lon']:.5f}")
         rating = county_context(site)
         st.caption(f"FEMA county wildfire rating: {rating['rating']} · Relative score: {rating['score'] if rating['score'] is not None else 'Unavailable'}/100")
-        st.caption("County-level context only. Exact bundled data release is not recorded; this is not parcel risk.")
+        st.caption(rating.get("nri_vintage","Source release unknown")+" · County context only, not parcel risk.")
         if site.get("acquisition"):
             st.caption("Location basis: "+site["acquisition"]["coordinate_basis"]+" · Screened UTC: "+site["acquisition"]["screened_utc"])
         a,b=st.columns([1,1],vertical_alignment="bottom")
@@ -441,12 +443,10 @@ def select_site(name,y,x,value=0,matched=False,rounded=False,demo=False):
         st.warning(str(e))
 
 def county_context(site):
-    if "rating" in site:
-        loc=site
-    else:
-        try:loc=us.locate(site["lat"],site["lon"])
-        except Exception:loc={}
-    return {"rating":screening.normalize_rating(loc.get("rating")),"score":screening.normalize_score(loc.get("score"))}
+    try:loc=us.county_metrics(site["fips"]) if site.get("fips") else us.locate(site["lat"],site["lon"])
+    except Exception:loc=site
+    return {"rating":screening.normalize_rating(loc.get("rating")),"score":screening.normalize_score(loc.get("score")),
+            "nri_vintage":loc.get("nri_vintage") or "Original bundled snapshot; exact release not recorded"}
 
 def portfolio_table(sites,key="portfolio_export"):
     results=[analyze(p) for p in sites]
@@ -456,7 +456,7 @@ def portfolio_table(sites,key="portfolio_export"):
     t["FEMA relative score / 100"]=[r["score"] for r in ratings]
     t["County rating source"]=screening.SOURCE
     t["County source URL"]=screening.SOURCE_URL
-    t["County data vintage"]="Bundled snapshot; exact release not recorded"
+    t["County data vintage"]=[r.get("nri_vintage") for r in ratings]
     t["Location basis"]=[p.get("acquisition",{}).get("coordinate_basis","Existing site; verify coordinates") for p in sites]
     t["History basis"] = ["USFS reported origins within 5 mi, 1992–2024" if p.get("nearby") else "CAL FIRE county perimeter centers, 1976–2025" for p in results]
     contexts=[conditions.context_values(p) for p in sites]
@@ -535,27 +535,56 @@ def incident_page(alert=False):
     st.markdown("[US wildfire preparedness](https://www.ready.gov/wildfires) · [CAL FIRE incidents](https://www.fire.ca.gov/incidents) · [NIFC data](https://data-nifc.opendata.arcgis.com/) · [California emergency alerts](https://www.calalerts.org/signup.html)")
     sites=S.workspace["sites"]
     if alert:
-        ready=bool(S.uid and os.getenv("ENABLE_EMAIL")=="yes" and all(os.getenv(k) for k in ("SMTP_USER","SMTP_PASSWORD","SMTP_HOST","SMTP_FROM","APP_URL")))
-        if not ready:st.info("In-app checks only. Email requires a verified account, configured delivery and a scheduled worker.")
+        ready=bool(S.uid and ember_monitor.enabled())
+        worker={}
+        if ready:
+            try:worker=accounts.monitor_status()
+            except Exception:pass
+        if not ready:st.info("In-app checks only. Email requires a verified account, configured private delivery and a scheduled worker.")
+        elif not worker:st.warning("Email settings configured, but no successful worker heartbeat has been recorded.")
+        else:
+            st.caption("Private monitor: "+worker.get("status","Unknown")+" · Last attempt "+worker.get("checked","Unknown")+" · "+updates.fresh_label(worker.get("checked"),.5))
+        if S.workspace.get("alerts") and not S.workspace.get("alerts_since"):
+            st.info("Please confirm the alert preference again to establish your opt-in date.")
         with st.form("prefs"):
             radius=st.slider("Notification radius (miles)",1,100,S.workspace["radius"])
-            enabled=st.checkbox("Email me once per new incident and saved property",value=S.workspace["alerts"],disabled=not ready)
+            enabled=st.checkbox("Email me once per newly discovered incident and saved property after opt-in",value=S.workspace["alerts"],disabled=not ready)
             if st.form_submit_button("Save preferences"):
-                commit({**S.workspace,"radius":radius,"alerts":enabled and ready})
+                opting=enabled and ready
+                since=(S.workspace.get("alerts_since") if S.workspace.get("alerts") else None) or updates.utc_now()
+                commit({**S.workspace,"radius":radius,"alerts":opting,"alerts_since":since if opting else ""})
                 st.success("Preferences saved.")
         if not sites:
             st.info("Save a property to check for nearby incidents.")
             button("Analyze property","Property analysis")
             return
+    st.caption("Auto-refresh every 10 minutes while this page is open. This is not a background emergency service.")
+    incident_panel(alert)
+    if alert and sites:
+        st.subheader("Hourly weather and drought")
+        st.caption("Optional: sends the selected property coordinates to NWS and U.S. Drought Monitor. Readings are cached up to one hour and are not saved to your workspace; reports use explicitly prepared snapshots.")
+        site=st.selectbox("Weather observation property",sites,format_func=lambda s:s["name"]+" · "+s["id"][:4],key="weather_site")
+        if st.checkbox("Allow automatic hourly weather and drought checks while this page is open",key="auto_weather_"+site["id"]):
+            live_weather(site)
+
+@st.fragment(run_every="10m")
+def incident_panel(alert=False):
+    sites=S.workspace["sites"]
     if st.button("Refresh incident feed"):latest.clear()
     try:
         with st.spinner("Checking the federal incident feed…"):events,when=latest()
+        S.last_incident_stamp=when
+        S.last_incidents=events
+        S.incident_failed=False
     except Exception:
-        st.warning("The incident feed is unavailable. Check official links above.")
-        return
+        S.incident_failed=True
+        st.warning("The current incident feed is unavailable. Check official links above. No current incident count can be inferred.")
+        if not S.get("last_incident_stamp"):return
+        events,when=S.get("last_incidents",[]),S.last_incident_stamp
+        st.warning("Showing the last successful retrieval only; these records may no longer be current.")
     st.caption(f"Retrieved {when} · Cached up to 10 minutes. Records may remain listed after containment. Distances use reported points, not fire edges.")
     if not events:
-        st.info("The feed returned no matching records. Check official sources.")
+        st.info("The last successful retrieval returned no matching records. This does not establish absence of fire. Check official sources.")
         return
     frame=pd.DataFrame(events)
     if sites:
@@ -580,6 +609,50 @@ def incident_page(alert=False):
         map_view(points,float(frame.lat.median()),float(frame.lon.median()),5)
     st.caption("Orange · wildfire records    /    Mint · saved properties")
     st.dataframe(frame.drop(columns=["id","lat","lon"]),hide_index=True,width="stretch")
+
+@st.cache_data(ttl=3600,show_spinner=False)
+def monitoring_weather(y,x):
+    from datetime import timezone
+    readings={}
+    for group,fn in [("Weather",feed.weather),("Drought",feed.drought)]:
+        try:readings[group]=fn(y,x)
+        except Exception:readings[group]={"Status":"Unavailable"}
+    return datetime.now(timezone.utc).isoformat(timespec="seconds"),readings
+
+@st.fragment(run_every="1h")
+def live_weather(site):
+    if st.button("Refresh weather now"):monitoring_weather.clear()
+    checked,readings=monitoring_weather(site["lat"],site["lon"])
+    st.caption("Checked "+checked+" · Hourly while connected. Forecast period and drought publication date are shown when returned.")
+    st.dataframe(pd.DataFrame([{"Source":g,"Indicator":k,"Reading":v} for g,result in readings.items() for k,v in result.items()]),hide_index=True,width="stretch")
+
+def freshness_page():
+    banner("Data freshness","Track when data was retrieved, what period it covers, and whether it is updated automatically.")
+    meta=us.risk_metadata()
+    status=updates.archive_status()
+    stamp=S.get("last_incident_stamp")
+    rows=[
+        ["Federal live incidents","NIFC WFIGS current",stamp or "Not retrieved in this session","10 min while Live incidents / Alerts is open","Stale (last retrieval failed)" if S.get("incident_failed") else updates.fresh_label(stamp,0.25)],
+        ["FEMA county ratings and loss","NRI: "+(meta["nri_version"] or "Release unknown"),meta["nri_checked"] or "Not recorded","Daily release check; exact county match required",updates.fresh_label(meta["nri_checked"],36)],
+        ["California historical model","CAL FIRE / FRAP 1976–2025","Original bundled snapshot","Fixed baseline; no automatic rewrite","Historical baseline"],
+        ["US nearby historical model","USFS FPA FOD 1992–2024","On property history request","Fixed record period","Historical baseline"],
+        ["USFS hazard potential","2023 / 270 m","Per-site check timestamp","On request; versioned layer","Fixed release"],
+        ["Land cover","NLCD 2021, contiguous US","Per-site check timestamp","On request; versioned layer","Fixed release"],
+        ["Weather","NWS hourly forecast","Per-site check timestamp","Hourly while opted-in Alerts page open","Live source when requested"],
+        ["Drought","U.S. Drought Monitor","Dated reading per site","Checked hourly with consent; publication cadence varies","Live source when requested"],
+        ["Perimeter polygons / terrain","NIFC historical / AWS Terrain Tiles","Per-site check timestamp","On request; source coverage varies","Check on demand"],
+        ["Fire stations / building valuation","Bundled station snapshot / mapped & reviewed value","Station vintage unrecorded; value check per site","Valuation on request; stations remain bundled","Mixed"]]
+    for a in status:
+        rows.insert(1,["Recent incident archive",f"NIFC WFIGS YTD {a['year']} ({a['count']:,} retained unique IDs)",a["checked"],"Daily public-source sync; separate from model",updates.fresh_label(a["checked"],36)])
+    if not status:rows.insert(1,["Recent incident archive","NIFC WFIGS year-to-date","No successful archive retrieved","Daily public-source sync configured in repository","Pending first successful run"])
+    for source,label in [("archive","Recent incident archive"),("nri","FEMA release check")]:
+        try:
+            attempt=updates.read_json(updates.UPDATE/f"status_{source}.json")
+            if attempt.get("status")=="Failed":st.warning(label+" last attempt "+attempt.get("attempted","Unknown")+" failed. Last validated data retained: "+attempt.get("reason","Source unavailable"))
+        except (OSError,ValueError,TypeError):pass
+    st.dataframe(pd.DataFrame(rows,columns=["Dataset","Source / period","Last successful check (UTC)","Refresh policy","Status"]),hide_index=True,width="stretch")
+    st.caption("A successful retrieval does not establish complete coverage or current conditions. Fixed models are intentionally not mixed with newer reported incident points. Scheduled jobs can be delayed; stale checks are labeled.")
+    button("Open live incidents","Live incidents")
 
 def checkout(product,site=""):
     if S.uid and os.getenv("STRIPE_SECRET_KEY") and os.getenv("APP_URL") and (product in accounts.prices() or (product=="Manage" and S.get("customer"))):
@@ -640,6 +713,8 @@ def reports():
         p["region_loss"]=us.report_region(site.get("fips") or us.locate(site["lat"],site["lon"]).get("fips"))
     except Exception:
         p["region_loss"]={}
+    try:p["recent_archive"]=us.archive_for(site["lat"],site["lon"])
+    except Exception:p["recent_archive"]=[]
     with st.expander("Optional business continuity assumptions"):
         st.caption("Report-only what-if inputs. No actual revenue, downtime or insurance recovery is inferred. Inputs stay in the current session and are not saved to your property.")
         if st.checkbox("Include my own disruption assumptions",key="continuity_"+choice):
@@ -757,6 +832,7 @@ def run():
     elif S.page=="Live incidents":incident_page()
     elif S.page=="Alerts":incident_page(True)
     elif S.page=="Account":account()
+    elif S.page=="Data freshness":freshness_page()
     else:
         a,b=st.columns(2)
         with a:button("Explore the commercial demo","Pilot demo",primary=True)

@@ -31,12 +31,37 @@ def geography():
 
 @st.cache_data
 def risk():
-    return read("risk").set_index("GEOID")
+    from ember_updates import UPDATE, RISK_FIELDS, risk_overlay
+    table=read("risk").set_index("GEOID")
+    update=risk_overlay(UPDATE,table.index)
+    if update:
+        official=pd.DataFrame.from_dict(update["rows"],orient="index").reindex(table.index)
+        for field in RISK_FIELDS:table[field]=official[field]
+        table.attrs.update(nri_version=update["version"],nri_checked=update["checked"])
+    return table
+
+def risk_metadata(table=None):
+    table=risk() if table is None else table
+    v=table.attrs.get("nri_version")
+    checked=table.attrs.get("nri_checked")
+    return {"nri_version":v or "", "nri_checked":checked or "",
+            "nri_vintage":f"FEMA release {v}; validated {checked}" if v and checked else "Original bundled snapshot; exact release not recorded"}
+
+def county_metrics(fips):
+    table=risk()
+    county=table.loc[fips]
+    return {"rating":county.WFIR_RISKR,"score":None if pd.isna(county.WFIR_RISKS) else float(county.WFIR_RISKS),**risk_metadata(table)}
+
+@st.cache_data(ttl=3600,show_spinner=False)
+def archive_for(y,x):
+    from ember_updates import nearby_archive
+    return nearby_archive(y,x)
 
 @st.cache_data
 def report_region(fips):
     from ember_report_stats import region_stats
-    return region_stats(risk(),fips)
+    table=risk()
+    return {**region_stats(table,fips),**risk_metadata(table)}
 
 @st.cache_data
 def stations():
@@ -48,7 +73,7 @@ def locate(y,x):
     if not len(hit):raise ValueError("No US county matched. Verify the pin, especially near a coast or state border.")
     fips=ids[hit[0]]
     county=risk().loc[fips]
-    return dict(fips=fips,state=county.STUSPS,county=county.NAME,place=county.NAMELSAD+", "+county.STUSPS,rating=county.WFIR_RISKR,score=None if pd.isna(county.WFIR_RISKS) else float(county.WFIR_RISKS))
+    return dict(fips=fips,state=county.STUSPS,county=county.NAME,place=county.NAMELSAD+", "+county.STUSPS,**county_metrics(fips))
 
 def fire_points(y,x):
     features=[]
@@ -159,6 +184,7 @@ def dashboard(banner,cards,button):
     buildings=table.WFIR_EALB.sum(min_count=1)
     cards(("Registry records",f"{records.records.sum():,}","EPA facility IDs"),("County areas",f"{len(table):,}","Including equivalents"),("Higher risk",f"{table.WFIR_RISKR.isin(RATINGS[:2]).sum():,}","Top two FEMA classes"),("Annual wildfire loss",compact_dollars(total),"FEMA modeled total · Buildings "+compact_dollars(buildings)))
     usa_map(state)
+    st.caption(risk_metadata()["nri_vintage"])
     st.caption("FEMA National Risk Index · Wildfire risk scores are relative scores, not property burn probabilities. Expected annual loss is the sum of the FEMA modeled county amounts for the selected geography (building and other consequence categories); it is not a current-year observed loss or the loss of the listed businesses.")
     if not st.session_state.uid or st.session_state.get("is_admin"):
         if st.button("Browse facility records",type="primary"):

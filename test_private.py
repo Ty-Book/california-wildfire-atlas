@@ -4,6 +4,9 @@ import os,tempfile
 from pathlib import Path
 import pgserver,psycopg
 import ember_accounts as a
+import ember_monitor as monitor
+import ember_data as feed
+from datetime import datetime, timezone, timedelta
 import ember_api as api
 from fastapi.testclient import TestClient
 from contextlib import ExitStack
@@ -25,7 +28,7 @@ with ExitStack() as e:
         e.enter_context(patch.object(module,'plan',lambda _:'Enterprise'))
     state,revision,_=a.read('unit','one@example.invalid')
     site=dict(name='Site A',id='example',lat=37.,lon=-121.)
-    a.save('unit',dict(sites=[site],alerts=True,radius=5),revision)
+    a.save('unit',dict(sites=[site],alerts=True,alerts_since=(datetime.now(timezone.utc)-timedelta(minutes=5)).isoformat(),radius=5),revision)
     assert a.read('other','two@example.invalid')[0]=={}
     try:a.save('unit',{},revision)
     except ValueError:pass
@@ -39,10 +42,11 @@ with ExitStack() as e:
         assert client.get('/v1/properties',headers=headers).json()=={'properties':[site]}
         a.api_key('unit',False)
         assert client.get('/v1/properties',headers=headers).status_code==403
-    e.enter_context(patch.dict(os.environ,dict(ENABLE_EMAIL='yes',SMTP_FROM='a@example.invalid',APP_URL='https://example.invalid',SMTP_USER='a',SMTP_HOST='localhost',SMTP_PASSWORD='dummy')))
-    e.enter_context(patch.object(a,'incidents',return_value=([site,dict(site,lat=39,id='elsewhere')],'test')))
-    smtp=e.enter_context(patch.object(a.smtplib,'SMTP_SSL'))
-    a.monitor()
-    a.monitor()
+    e.enter_context(patch.dict(os.environ,dict(ENABLE_MONITOR_WORKER='yes',DATABASE_URL='test',ENABLE_EMAIL='yes',SMTP_FROM='a@example.invalid',APP_URL='https://example.invalid',SMTP_USER='a',SMTP_HOST='localhost',SMTP_PASSWORD='dummy')))
+    e.enter_context(patch.object(feed,'incidents',return_value=([dict(site,discovered=datetime.now(timezone.utc).isoformat()),dict(site,lat=39,id='elsewhere',discovered=datetime.now(timezone.utc).isoformat())],'test')))
+    smtp=e.enter_context(patch.object(monitor.smtplib,'SMTP_SSL'))
+    a.monitor() # legacy invocation remains a no-send dry run
+    monitor.run_monitor(deliver=True)
+    monitor.run_monitor(deliver=True)
     assert smtp.return_value.__enter__.return_value.send_message.call_count==1
     print('Isolation, stale writes, team access, API revocation, incident radius and duplicate suppression passed')

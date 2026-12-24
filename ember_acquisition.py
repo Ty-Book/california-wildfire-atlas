@@ -153,7 +153,7 @@ def render(banner, cards, title, button, map_view, commit, locate, lookup, ca_co
     view = screen.result_rows(results)
     st.dataframe(pd.DataFrame(view), hide_index=True, width="stretch")
     st.download_button("Export screening results with sources", screen.csv_bytes(view), "emberatlas-acquisition-screening.csv", "text/csv")
-    st.caption("Source: " + screen.SOURCE + ". Exact snapshot release is not recorded. " + screen.LIMITATION)
+    st.caption("Source: " + screen.SOURCE + ". Each result carries its available source version. " + screen.LIMITATION)
     st.markdown("[FEMA National Risk Index](https://hazards.fema.gov/nri/)")
     bulk_checks=render_bulk(title,cards,run,results,bulk_fetch,digest,example) if bulk_fetch else {}
     if not matched:

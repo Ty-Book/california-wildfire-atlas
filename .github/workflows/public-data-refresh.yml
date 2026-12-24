@@ -1,0 +1,47 @@
+name: Refresh public wildfire datasets
+on:
+  schedule:
+    - cron: '23 17 * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-data-refresh.yml'
+      - 'ember_updates.py'
+    branches: [main]
+permissions:
+  contents: write
+concurrency:
+  group: emberatlas-public-data-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    # Never run a billable private-repository job or process customer data.
+    if: github.event.repository.private == false && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Capture public year-to-date incidents
+        id: archive
+        continue-on-error: true
+        run: python3 ember_updates.py archive
+      - name: Validate official FEMA release against county IDs
+        id: nri
+        continue-on-error: true
+        run: python3 ember_updates.py nri
+      - name: Commit validated public snapshots only
+        run: |
+          if [ -d data/ember_updates ]; then
+            git add -- data/ember_updates
+          fi
+          if git diff --cached --quiet; then
+            echo "No validated public-snapshot changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh public wildfire observations and FEMA source metadata"
+          git push origin HEAD
+      - name: Report failed source check
+        if: steps.archive.outcome == 'failure' || steps.nri.outcome == 'failure'
+        run: exit 1

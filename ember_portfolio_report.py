@@ -82,7 +82,7 @@ def executive_report(rows, demo=False):
                                ("VALIGN",(0,0),(-1,-1),"TOP"),("BOTTOMPADDING",(0,0),(-1,-1),6),
                                ("TOPPADDING",(0,0),(-1,-1),6)]))
         return t
-    flow += [table(dist,[400,140]), p("Source: FEMA National Risk Index, bundled county snapshot; exact release not recorded. https://hazards.fema.gov/nri/")]
+    flow += [table(dist,[400,140]), p("Source: FEMA National Risk Index | "+"; ".join(sorted({r.get("nri_vintage") or "Original bundled snapshot; release date unrecorded" for r in rows}))+" | https://hazards.fema.gov/nri/")]
     stats=portfolio_stats(rows)
     flow += [PageBreak(),p("Exposure and data coverage","EAHeader"),
              p("Monetary concentration uses the available building inputs only; estimates may include user-supplied or modeled amounts. Local evidence is counted separately from county ratings."),

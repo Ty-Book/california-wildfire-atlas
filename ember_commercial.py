@@ -110,7 +110,7 @@ def rows_for(sites, county_context):
         val=site.get("valuation") or {}
         row = {"id": site["id"], "name": str(site["name"]),
                "place": site.get("place") or (str(site.get("county", "Unknown")) + " County, CA" if resolved else "Unmatched"),
-               "state": site.get("state") or loc.get("state") or "",
+               "state": site.get("state") or loc.get("state") or "", "nri_vintage":loc.get("nri_vintage") or site.get("nri_vintage") or "Original bundled snapshot; exact release not recorded",
                "rating": rating, "score": score, "value": value, "damage": damage,
                "scenario": value * damage / 100 if value is not None and damage is not None else None,
                "value_basis": (site.get("valuation") or {}).get("basis", "User or existing site") if value else "Unavailable",
@@ -154,7 +154,7 @@ def display_records(rows):
              "Review status (user marked)": r["stage"], "Review steps marked": f"{r['checks']}/{len(CHECKS)}",
              "Review flags": "; ".join(r["flags"]), "Example data": "Yes" if r["demo"] else "No",
              "Rating source": screening.SOURCE, "Source URL": screening.SOURCE_URL,
-             "Data vintage": "Bundled snapshot; exact release not recorded", "Rating limitations": screening.LIMITATION}
+             "Data vintage": r.get("nri_vintage") or "Original bundled snapshot; exact release not recorded", "Rating limitations": screening.LIMITATION}
             for r in rows]
 
 

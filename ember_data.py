@@ -37,7 +37,7 @@ def distance(lat,lon,y,x):
     return 7917.52*np.arcsin(np.sqrt(np.clip(v,0,1)))
 
 def incidents():
-    params=dict(where="POOState LIKE 'US-%' AND IncidentTypeCategory='WF' AND FireOutDateTime IS NULL",outFields="UniqueFireIdentifier,IncidentName,POOState,POOCounty,IncidentSize,PercentContained,ModifiedOnDateTime_dt",outSR=4326,f="json",orderByFields="UniqueFireIdentifier",resultRecordCount=1000)
+    params=dict(where="POOState LIKE 'US-%' AND IncidentTypeCategory='WF' AND FireOutDateTime IS NULL",outFields="UniqueFireIdentifier,IncidentName,POOState,POOCounty,IncidentSize,PercentContained,FireDiscoveryDateTime,ModifiedOnDateTime_dt",outSR=4326,f="json",orderByFields="UniqueFireIdentifier",resultRecordCount=1000)
     records=[]
     for i in range(25):
         r=requests.get(FIRE+"/query",params=dict(params,resultOffset=i*1000),timeout=(6,25))
@@ -47,13 +47,14 @@ def incidents():
         records.extend(data["features"])
         if not data.get("exceededTransferLimit"):break
     else:raise ValueError("Incomplete incident feed")
+    from ember_updates import stamp_ms
     out=[]
     for item in records:
         if not item.get("geometry") or item["attributes"]["POOState"][3:] not in STATES:continue
         a=item["attributes"]
         g=item["geometry"]
-        out.append(dict(id=a["UniqueFireIdentifier"],name=a["IncidentName"] or "Unnamed",state=a["POOState"][3:],county=a["POOCounty"],lat=g["y"],lon=g["x"],acres=a["IncidentSize"],contained=a["PercentContained"],updated=str(pd.to_datetime(a["ModifiedOnDateTime_dt"],unit="ms",utc=True))))
-    return out, datetime.now(timezone.utc).strftime("%b %d, %H:%M UTC")
+        out.append(dict(id=a["UniqueFireIdentifier"],name=a["IncidentName"] or "Unnamed",state=a["POOState"][3:],county=a["POOCounty"],lat=g["y"],lon=g["x"],acres=a["IncidentSize"],contained=a["PercentContained"],discovered=stamp_ms(a.get("FireDiscoveryDateTime")),updated=stamp_ms(a.get("ModifiedOnDateTime_dt"))))
+    return out, datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 def spatial(url,y,x,fields):
     return [f["attributes"] for f in retrieve(url+"/query",dict(geometry=f"{x},{y}",geometryType="esriGeometryPoint",inSR=4326,spatialRel="esriSpatialRelIntersects",outFields=fields,returnGeometry="false",f="json"))["features"]]

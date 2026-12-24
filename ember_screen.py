@@ -17,7 +17,7 @@ MAX_BYTES = 1_000_000
 HIGH_RATINGS = {"Very High", "Relatively High"}
 RATINGS = ("Very High", "Relatively High", "Relatively Moderate",
            "Relatively Low", "Very Low", "Unrated")
-SOURCE = "FEMA National Risk Index • bundled county snapshot"
+SOURCE = "FEMA National Risk Index • local county snapshot"
 SOURCE_URL = "https://hazards.fema.gov/nri/"
 LIMITATION = "County relative rating/score, not a parcel hazard designation or a building loss probability."
 TEMPLATE = "name,address,latitude,longitude,building_value,damage_pct\n"
@@ -140,7 +140,7 @@ def screen_rows(rows, locate, lookup=None):
             loc = locate(r["lat"], r["lon"])
             r.update(state=str(loc["state"]), county=str(loc["county"]), fips=str(loc["fips"]),
                      place=str(loc["place"]), rating=normalize_rating(loc.get("rating")),
-                     score=normalize_score(loc.get("score")), status="Ready for location review")
+                     score=normalize_score(loc.get("score")), nri_vintage=loc.get("nri_vintage") or "Original bundled snapshot; exact release not recorded", status="Ready for location review")
         except Exception:
             r["status"] = "US county lookup unavailable or unmatched"
         results.append(r)
@@ -206,7 +206,7 @@ def result_rows(rows):
         "Building value ($)": r["value"] or None, "Value basis": "User supplied" if r["value"] else "Unavailable",
         "Assumed damage (%)": r["damage"],
         "Illustrative scenario ($)": r["value"] * r["damage"] / 100 if r["value"] else None,
-        "Rating source": SOURCE, "Source URL": SOURCE_URL, "Data vintage": "Bundled snapshot; exact release not recorded",
+        "Rating source": SOURCE, "Source URL": SOURCE_URL, "Data vintage": r.get("nri_vintage") or "Original bundled snapshot; exact release not recorded",
         "Screened UTC": r["checked"], "Limitations": LIMITATION,
     } for r in rows]
 
@@ -227,7 +227,7 @@ def saved_site(row, site_id, california_county=None):
         raise ValueError("Unresolved location")
     site = {k: row[k] for k in ("name", "lat", "lon", "value", "damage", "state", "county",
                                 "fips", "place", "rating", "score")}
-    site.update(id=site_id, context={}, matched=False, rounded=False,
+    site.update(id=site_id, context={}, matched=False, rounded=False, nri_vintage=row.get("nri_vintage") or "Original bundled snapshot; exact release not recorded",
                 acquisition={"address": row["address"],"address_source":row.get("address_source",""), "coordinate_basis": row["coordinate_basis"],
                              "matched_address": row["matched_address"], "screened_utc": row["checked"]},
                 valuation={"basis": "User supplied (CSV)", "manual": True} if row["value"] else {})
