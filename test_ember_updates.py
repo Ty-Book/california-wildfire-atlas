@@ -90,3 +90,58 @@ class UpdateTests(unittest.TestCase):
         with patch.dict("os.environ",{},clear=True):
             self.assertEqual(monitor.run_monitor(deliver=True)["sent"],0)
         self.assertEqual(monitor.run_monitor()["sent"],0)
+
+class TransportTests(unittest.TestCase):
+    def test_encoded_query_limit_and_exact_coverage(self):
+        rows={i:event(i) for i in range(1000000000,1000000501)}
+        adapter=Adapter(rows)
+        sizes=[]
+        def bounded(url,params):
+            sizes.append(len(url)+1+len(u.urlencode(params)))
+            return adapter(url,params)
+        result=u.features(u.YTD,"1=1",["IncidentName","POOState"],True,bounded)
+        self.assertGreater(len(sizes),3)
+        self.assertLessEqual(max(sizes),1900)
+        self.assertEqual([r["attributes"]["OBJECTID"] for r in result],list(rows))
+
+    def test_http_failure_identifies_stage_without_echoing_url(self):
+        error=u.HTTPError("https://example.org/private",404,"private",{},None)
+        with patch.object(u,"urlopen",side_effect=error) as request:
+            with self.assertRaisesRegex(ValueError,"^HTTP 404 during record download$"):
+                u.fetch(u.NRI,{"objectIds":"1"})
+            request.assert_called_once()
+
+    def test_transient_failure_retries_and_stops(self):
+        errors=[u.HTTPError(u.YTD,503,"Unavailable",{},None) for _ in range(3)]
+        with patch.object(u,"sleep") as wait, patch.object(u,"urlopen",side_effect=errors) as request:
+            with self.assertRaisesRegex(ValueError,"HTTP 503 during ID lookup"):
+                u.fetch(u.YTD,{"returnIdsOnly":"true"})
+            self.assertEqual(request.call_count,3)
+            self.assertEqual(wait.call_count,2)
+
+    def test_long_retry_after_stops_without_retry(self):
+        error=u.HTTPError(u.NRI,429,"Busy",{"Retry-After":"120"},None)
+        with patch.object(u,"urlopen",side_effect=error) as request:
+            with self.assertRaisesRegex(ValueError,"retry deferred"):
+                u.fetch(u.NRI,{"returnIdsOnly":"true"})
+            request.assert_called_once()
+
+    def test_late_partial_batch_keeps_previous_archive(self):
+        adapter=Adapter({i:event(i) for i in range(1000000000,1000000300)})
+        calls=[]
+        def partial(url,params):
+            result=adapter(url,params)
+            if "features" in result:
+                calls.append(1)
+                if len(calls)==2:
+                    result["features"].pop()
+            return result
+        with tempfile.TemporaryDirectory() as directory:
+            out=Path(directory)
+            u.archive_refresh(out,Adapter({1:event(1)}),NOW)
+            path=out/"incidents_2026.json"
+            original=path.read_bytes()
+            with self.assertRaisesRegex(ValueError,"Source changed"):
+                u.archive_refresh(out,partial,NOW)
+            self.assertEqual(len(calls),2)
+            self.assertEqual(path.read_bytes(),original)
