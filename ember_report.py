@@ -4,6 +4,7 @@ from io import BytesIO
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.lib.utils import simpleSplit
 from reportlab.lib.colors import HexColor
+from ember_conditions import context_values, FIELDS
 
 def report(p):
     file=BytesIO()
@@ -66,17 +67,17 @@ def report(p):
         label(40,647,f"FEMA county wildfire rating: {p['rating']} | Relative score: {score:.1f}/100" if score is not None else f"FEMA county wildfire rating: {p['rating']} | Score unavailable",10,True,teal)
         label(40,633,"Bundled NRI snapshot (release date not recorded); county context, not parcel risk.",9,False,gray)
     label(40,618,"Site conditions",17,True)
-    info=p["context"]
-    label(40,595,info.get("Checked","Optional site data was not requested. Run site checks to include these readings."),10,False,gray)
-    for i,k in enumerate(["Zone layer","Elevation","Slope","Forest","Shrub","Grass","Developed","Drought","Forecast","Wind","Humidity","Forecast hour"]):
-        y=568-(i%6)*26;x=40+(i//6)*267
-        label(x,y,k,9,True,teal);label(x+82,y,info.get(k,"Unavailable"),9,False,navy,175)
+    info=context_values(p)
+    label(40,595,"Checked: "+info["Checked"] if info["Checked"] else "Site checks not requested. Live conditions are not included.",10,False,gray)
+    for i,(k,name) in enumerate(FIELDS):
+        y=568-(i%7)*25;x=40+(i//7)*267
+        label(x,y,name,9,True,teal,width=78);label(x+84,y,info[k],9,False,navy,170,2)
     label(40,393,"Recommended follow-up",16,True)
     for i,s in enumerate(p["actions"]):
         label(40,363-i*42,"0"+str(i+1),11,True,teal)
         label(68,363-i*42,s,10,False,navy,494,2)
     label(40,209,"Sources and limitations",13,True)
-    label(40,195,("USFS FPA FOD 7th edition, FEMA National Risk Index and Census county boundaries. " if national else "CAL FIRE / FRAP historical perimeters, 1976–2025. Recommended 2025 local and 2024 state fire hazard zones via ArcGIS. ")+"USGS National Map fire and EMS stations. USGS NLCD 2021 rendered land cover sampled across roughly 600 m, selected classes only. Terrain Tiles via AWS. Optional NWS hourly forecast and U.S. Drought Monitor. Census address matches and map points are approximate. Unclassified or missing data cannot establish safety. Confirm with the local fire authority and qualified professionals. This is not an appraisal, evacuation service or underwriting determination.",10,False,gray,530,9)
+    label(40,195,("USFS FPA FOD 7th edition, FEMA National Risk Index and Census county boundaries. " if national else "CAL FIRE / FRAP historical perimeters, 1976–2025. Recommended 2025 local and 2024 state fire hazard zones via ArcGIS. ")+"USGS National Map fire and EMS stations. USGS NLCD 2021 configured contiguous-US land cover sampled across roughly 600 m, selected classes only. AWS Terrain Tiles, optional NWS hourly forecast and U.S. Drought Monitor. CAL FIRE local zone layers apply only in California; outside California verify adopted local hazard maps. Census address matches and map points are approximate. Unclassified or missing data cannot establish safety. Confirm with the local fire authority and qualified professionals. This is not an appraisal, evacuation service or underwriting determination.",10,False,gray,530,9)
     c.save()
     return file.getvalue()
 

@@ -16,6 +16,7 @@ import national as us
 import ember_screen as screening
 import ember_acquisition as acquisition
 import ember_sales as sales
+import ember_conditions as conditions
 from ember_report import report
 
 S=st.session_state
@@ -308,6 +309,22 @@ def store_site(site):
 def location_label(p):
     return p.get("place",p["county"]+" County, CA")
 
+def fetch_site_conditions(site):
+    with st.spinner("Checking independent national and local data sources…"):
+        fresh=conditions.refresh_context(site,feed.enrich,us.locate)
+    cache=S.setdefault("condition_cache",{})
+    key=conditions.context_key(fresh)
+    cache[key]={"context":fresh["context"],"state":fresh.get("state","")}
+    if len(cache)>100:
+        cache.pop(next(iter(cache)))
+    active=S.get("active")
+    if active and conditions.context_key(active)==key:
+        S.active={**active,"context":fresh["context"],**({"state":fresh["state"]} if fresh.get("state") else {})}
+    return fresh
+
+def condition_disclosure():
+    st.caption("Optional checks send site coordinates to the National Weather Service, US Drought Monitor (ArcGIS), AWS terrain tiles and the configured USGS/MRLC land-cover service. CAL FIRE mapped local hazard zones are queried only in California. Source coverage and availability vary.")
+
 def property_page():
     banner("Property analysis","Start with an address, enter map coordinates or explore an example site.","01    /    Site screening")
     st.caption("Analyzing an address or point sends coordinates to the US Forest Service and FEMA footprint service and, in Los Angeles County, the assessor. "+("Matched street addresses also go to RentCast." if os.getenv("RENTCAST_API_KEY") else ""))
@@ -338,7 +355,7 @@ def property_page():
     if not S.get("active"):
         st.info("Choose a location above to see fire history, station proximity and financial scenarios.")
         return
-    site=S.active
+    site=conditions.with_cached_context(S.active,S.get("condition_cache",{}))
     if site.get("demo"):st.warning("Example site and illustrative value. Not a real property valuation.")
     with st.container(border=True):
         title(site["name"])
@@ -351,10 +368,10 @@ def property_page():
         a,b=st.columns([1,1],vertical_alignment="bottom")
         with a:month_selector()
         with b:
-            if st.button("Check hazard, terrain & weather",type="primary",width="stretch"):
-                with st.spinner("Checking independent data sources…"):
-                    S.active=site={**site,"context":feed.enrich(site["lat"],site["lon"],site.get("state","CA"))}
-        st.caption("Optional checks send coordinates to ArcGIS, USGS/MRLC, AWS terrain tiles and the National Weather Service. Map tiles are requested from CARTO.")
+            if st.button("Check site conditions",type="primary",width="stretch"):
+                S.active=site=fetch_site_conditions(site)
+        condition_disclosure()
+        st.caption("Map tiles are requested from CARTO.")
     if site.get("nearby"):
         if st.button("Refresh US fire history"):
             S.active=site=us.attach(site)
@@ -376,10 +393,11 @@ def property_page():
         if p["curve"]:season({p["county"]:p["curve"]})
         if p.get("nearby"):st.caption(f"Peak nearby month · {p['peak']}. Source · US Forest Service FPA FOD, 7th edition.")
         else:st.caption(f"Peak county month · {p['peak']}. Some wildfire perimeters extend beyond the circle. Centers can fall outside burned areas.")
-    if p["context"]:
-        title("Site conditions")
-        st.dataframe(pd.DataFrame(list(p["context"].items()),columns=["Indicator","Reading"]),hide_index=True,width="stretch")
-        st.caption("2021 NLCD land cover · approximate shares of selected classes in a 600 m square, not fuel load. AWS Terrain Tiles · point elevation and local slope. Weather · NWS forecast hour. Drought · USDM area. Missing or unmatched values do not establish safety.")
+    title("Site conditions")
+    readings=conditions.context_values(p)
+    st.caption("Checked: "+readings["Checked"] if readings["Checked"] else "Live site conditions have not been requested.")
+    st.dataframe(pd.DataFrame([(label,readings[key]) for key,label in conditions.FIELDS],columns=["Indicator","Reading"]),hide_index=True,width="stretch")
+    st.caption(conditions.SOURCES+" Land cover is sampled across a roughly 600 m square, not fuel load. Missing or unmatched values do not establish safety.")
     title("Financial exposure")
     site=dict(site)
     value=ember_value.editor(site)
@@ -565,19 +583,44 @@ def reports():
     idx=ids.index(S.active["id"]) if S.get("active") and S.active["id"] in ids else 0
     choice=st.selectbox("Property",ids,index=idx,format_func=lambda k:items[k]["name"]+" · "+k[:4])
     month_selector()
-    p={**analyze(items[choice]),**county_context(items[choice])}
-    cards(("Mapped hazard",p["zone"],location_label(p)),("Nearby years",p["local"],"Within five miles"),("Scenario",f"${p['loss']:,.0f}" if p["value"] else "Pending",f"{p['damage']}% damage"))
+    site=conditions.with_cached_context(items[choice],S.get("condition_cache",{}))
+    p={**analyze(site),**county_context(site)}
+    cards(("FEMA county rating" if p.get("nearby") else "Mapped hazard",p["zone"],location_label(p)),("Nearby years",p["local"],"Within five miles"),("Scenario",f"${p['loss']:,.0f}" if p["value"] else "Pending",f"{p['damage']}% damage"))
     if not p["value"]:
         st.info("Complete the building value before generating a report.")
         button("Set building value","Property analysis",items[choice])
         return
-    if not p["context"]:st.info("Optional conditions have not been checked. Open Property analysis to include them.")
+    title("Prepare site conditions")
+    condition_disclosure()
+    status=conditions.readings_summary(site)
+    if st.button("Refresh site conditions" if status["checked"] else "Prepare report with site conditions",type="primary"):
+        site=fetch_site_conditions(site)
+        p={**analyze(site),**county_context(site)}
+        status=conditions.readings_summary(site)
+    if status["checked"]:
+        st.caption(f"Checked {status['checked']} · {status['available']} of {status['applicable']} applicable condition readings returned.")
+        readings=conditions.context_values(site)
+        with st.expander("Preview site conditions",expanded=True):
+            st.dataframe(pd.DataFrame([(label,readings[key]) for key,label in conditions.FIELDS],columns=["Indicator","Reading"]),hide_index=True,width="stretch")
+        if status["available"]<status["applicable"]:
+            st.warning("Some readings are unavailable. The PDF will identify missing or out-of-coverage data rather than assume a value.")
+        stored=next((item for item in sites if item["id"]==choice),None)
+        if stored and conditions.context_key(stored)==conditions.context_key(site) and stored.get("context")!=site.get("context"):
+            if st.button("Save refreshed conditions to property"):
+                updated=[{**item,"context":site["context"],**({"state":site["state"]} if site.get("state") else {})} if item["id"]==choice else item for item in sites]
+                commit({**S.workspace,"sites":updated})
+                st.success("Refreshed condition readings saved.")
+    else:
+        st.info("Prepare the report to retrieve site conditions for this property. No data requests are made until you click.")
+        if not st.checkbox("Download a report without live site conditions",key="without_conditions_"+choice):
+            button("Review property","Property analysis",site)
+            return
     if S.uid and os.getenv("STRIPE_SECRET_KEY") and S.tier=="Preview" and choice not in S.workspace.get("paid",[]):
         if choice not in {s["id"] for s in sites}:st.info("Save this site before purchasing a report.")
         else:checkout("Report",choice)
     else:
         st.download_button("Download property brief",report(p),file_name=f"EmberAtlas-{choice[:8]}.pdf",mime="application/pdf",type="primary")
-    button("Review property","Property analysis",items[choice])
+    button("Review property","Property analysis",site)
 
 def account():
     banner("Account & plans","Choose a workspace size based on the number of properties you monitor.")

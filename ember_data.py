@@ -5,6 +5,7 @@ from io import BytesIO
 from pathlib import Path
 import math
 from us_registry import STATES
+from ember_conditions import GROUPS, ZONE_NOT_COVERED, LAND_NOT_COVERED
 import requests
 import numpy as np
 import pandas as pd
@@ -81,8 +82,13 @@ def weather(y,x):
     if not url.startswith("https://api.weather.gov/"):
         raise ValueError()
     p=retrieve(url)["properties"]["periods"][0]
-    rh=p.get("relativeHumidity",{}).get("value")
-    return {"Forecast":f'{p["temperature"]}°{p["temperatureUnit"]} · {p["shortForecast"]}',"Wind":p["windSpeed"]+" "+p["windDirection"],"Humidity":str(rh)+"%" if rh is not None else NODATA,"Forecast hour":p["startTime"]}
+    rh=(p.get("relativeHumidity") or {}).get("value")
+    temp=p.get("temperature")
+    unit=p.get("temperatureUnit")
+    short=p.get("shortForecast")
+    forecast=(f"{temp}°{unit}" if temp is not None and unit else "") + (f" · {short}" if short else "")
+    wind=" ".join(str(p[k]) for k in ("windSpeed","windDirection") if p.get(k))
+    return {"Forecast":forecast.strip(" ·") or NODATA,"Wind":wind or NODATA,"Humidity":str(rh)+"%" if rh is not None else NODATA,"Forecast hour":p.get("startTime") or NODATA}
 
 def terrain(y,x):
     scale=2**13
@@ -108,16 +114,29 @@ def land(y,x):
         raise ValueError()
     return {k:f"{sum(c in palette for c in colors)/len(colors):.0%}" for k,palette in classes.items()}
 
-def enrich(y,x,state="CA"):
-    jobs=[terrain,weather,drought]
-    if state not in ("AK","HI"):jobs.append(land)
-    if state=="CA":jobs.append(hazard)
+def enrich(y,x,state=""):
+    # The same national source jobs run for California and all other states.
+    # Local CAL FIRE hazard zones and the configured CONUS land-cover layer
+    # have explicit geographic coverage limits.
+    state=(state or "").upper()
+    jobs={"terrain":terrain,"weather":weather,"drought":drought}
+    if state not in ("AK","HI"):jobs["land"]=land
+    if state=="CA":jobs["hazard"]=hazard
     result={"Checked":datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
+    for group,fields in GROUPS.items():
+        for field in fields:
+            if group=="hazard" and state and state!="CA":result[field]=ZONE_NOT_COVERED
+            elif group=="land" and state in ("AK","HI"):result[field]=LAND_NOT_COVERED
+            else:result[field]=NODATA
     with ThreadPoolExecutor(5) as pool:
-        futures={fn:pool.submit(fn,y,x) for fn in jobs}
-        for fn,f in futures.items():
+        futures={group:pool.submit(fn,y,x) for group,fn in jobs.items()}
+        for group,f in futures.items():
             try:
-                result.update(f.result())
+                data=f.result()
+                for field in GROUPS[group]:
+                    if data.get(field) not in (None,""):
+                        result[field]=data[field]
             except Exception:
-                result[dict(hazard="Zone",weather="Forecast",land="Land cover",terrain="Terrain",drought="Drought")[fn.__name__]]=NODATA
+                # One failing source cannot hide successful independent readings.
+                pass
     return result

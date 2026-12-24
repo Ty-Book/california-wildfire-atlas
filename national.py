@@ -10,6 +10,7 @@ import shapely as sh
 import requests
 import streamlit as st
 from ember_data import distance
+from ember_metrics import compact_dollars
 from us_registry import STATES,ROOT,index
 
 BASE=Path(__file__).resolve().parent/"data"
@@ -148,9 +149,10 @@ def dashboard(banner,cards,button):
             st.session_state.risk_scope="California history"
         st.button("California history",width="stretch",on_click=ca_history)
     total=table.WFIR_EALT.sum(min_count=1)
-    cards(("Registry records",f"{records.records.sum():,}","EPA facility IDs"),("County areas",f"{len(table):,}","Including equivalents"),("Higher risk",f"{table.WFIR_RISKR.isin(RATINGS[:2]).sum():,}","Top two FEMA classes"),("Annual loss",f"${total/1e6:,.1f}M" if pd.notna(total) else "Unavailable","FEMA wildfire estimate"))
+    buildings=table.WFIR_EALB.sum(min_count=1)
+    cards(("Registry records",f"{records.records.sum():,}","EPA facility IDs"),("County areas",f"{len(table):,}","Including equivalents"),("Higher risk",f"{table.WFIR_RISKR.isin(RATINGS[:2]).sum():,}","Top two FEMA classes"),("Annual wildfire loss",compact_dollars(total),"FEMA modeled total · Buildings "+compact_dollars(buildings)))
     usa_map(state)
-    st.caption("FEMA National Risk Index · Wildfire risk scores are relative scores, not property burn probabilities. Expected annual loss covers all measured exposure categories for rated areas. It is not the loss of the listed businesses.")
+    st.caption("FEMA National Risk Index · Wildfire risk scores are relative scores, not property burn probabilities. Expected annual loss is the sum of the FEMA modeled county amounts for the selected geography (building and other consequence categories); it is not a current-year observed loss or the loss of the listed businesses.")
     if not st.session_state.uid or st.session_state.get("is_admin"):
         if st.button("Browse facility records",type="primary"):
             st.session_state.facility_state=state or "CA"

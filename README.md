@@ -22,7 +22,13 @@ COMMERCIAL PILOT AND DUE DILIGENCE
 - Set optional EMBER_PILOT_URL to an operator-approved HTTPS contact or booking page to expose a pilot request button; without it the demo uses existing plan and screening links. No new email, booking, pricing, payment or hosting service is activated.
 - See SALES_PLAYBOOK.md for a prospect demo and pilot checklist.
 
-TESTS: python -m unittest -v test_ember_screen test_ember_acquisition test_ember_commercial test_ember_sales
+PROPERTY REPORT CONDITIONS AND NATIONAL LOSS
+
+Open Reports, select a property, then choose Prepare report with site conditions to query the configured data sources for any US state or DC. The report preview and PDF distinguish not-requested, unavailable and out-of-coverage fields. CAL FIRE local-zone classification is California-only; the configured NLCD land-cover layer omits Alaska and Hawaii. Terrain, NWS weather and drought are attempted regardless of state, but availability varies. Refresh readings before use, and optionally save them to an existing property. The report does not require opening Property analysis first. No data source request is made until you choose the check button; a report without live conditions is an explicit alternative.
+
+The national dashboard displays the selected geography's FEMA wildfire expected annual loss in compact USD (e.g., billions) and the building-loss component separately. The bundled snapshot has 3,144 county-equivalent rows covering 50 states and DC; its release date is not recorded. These are modeled average annual loss amounts, not actual losses incurred this year.
+
+TESTS: python -m unittest -v test_ember_screen test_ember_acquisition test_ember_commercial test_ember_sales test_ember_conditions
 The tests use synthetic inputs; they do not validate the source data, live geocoder, account storage or full Streamlit deployment.
 
 RUN IN VS CODE
