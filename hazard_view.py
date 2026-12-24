@@ -12,6 +12,10 @@ UNITS="Frequency units and observation periods vary by hazard. Blank metrics are
 def snapshot(modified):
     return h.u.read_json(h.PATH)
 
+@st.cache_data(ttl=86400,show_spinner="Validating FEMA coverage across all counties…")
+def first_snapshot():
+    return h.validate(*h.download())
+
 def brief(frame, title, source, notes):
     from reportlab.pdfgen.canvas import Canvas
     from reportlab.lib.pagesizes import landscape,letter
@@ -60,11 +64,11 @@ def render(us,sites,banner):
         site_hazards.render(sites)
     if h.PATH.with_suffix(".status.json").exists() and h.u.read_json(h.PATH.with_suffix(".status.json"))["status"]=="Failed":
         st.warning("Latest FEMA refresh failed. Only previously validated results can be displayed.")
-    if not h.PATH.exists():
-        st.info("Awaiting the first validated 18-hazard snapshot. Run python hazards.py in the project directory to populate it.")
+    try:
+        data=snapshot(h.PATH.stat().st_mtime_ns) if h.PATH.exists() else first_snapshot()
+    except Exception:
+        st.warning("No validated county snapshot available. Site checks above remain independent.")
         return
-    data=snapshot(h.PATH.stat().st_mtime_ns)
-    rows=data["rows"]
     table=us.risk()
     if data["source"]!=h.u.NRI or data["fields"]!=h.FIELDS or set(rows)!=set(table.index):
         st.error("Snapshot mismatch. Refresh FEMA data before using this screen.")
