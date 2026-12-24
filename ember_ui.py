@@ -19,6 +19,7 @@ import ember_bulk as bulk
 import ember_sales as sales
 import ember_conditions as conditions
 from ember_report import report
+from ember_report_stats import history_detail
 
 S=st.session_state
 ROOT=Path(__file__).parent
@@ -260,7 +261,9 @@ def analyze(site):
         return us.analyze({**site,"rating":screening.normalize_rating(site.get("rating")),"score":screening.normalize_score(site.get("score"))},S.month)
     f,r,s=history()
     y,x=site["lat"],site["lon"]
-    nearby=f[feed.distance(y,x,f.latitude,f.longitude)<=5]
+    fire_distances=feed.distance(y,x,f.latitude,f.longitude)
+    nearby=f[fire_distances<=5]
+    detail=history_detail(fire_distances[fire_distances<=5],nearby.year,2025)
     distances=feed.distance(y,x,s.lat,s.lon)
     idx=distances.idxmin()
     rate=r[r.county==site["county"]].sort_values("month")
@@ -274,7 +277,7 @@ def analyze(site):
         actions[0]="Prioritize a professional site assessment for this mapped hazard class. Verify the adopted zone and local building requirements."
     if distances.min()>5:
         actions[2]="A mapped station is over five miles away. Confirm actual travel routes, coverage, water supply and response arrangements."
-    return dict(**site,zone=info.get("Zone","Not checked"),station=s.loc[idx,"name"],miles=float(distances.min()),station_lat=float(s.loc[idx,"lat"]),station_lon=float(s.loc[idx,"lon"]),years=years,local=f"{years*2}%",fires=len(nearby),latest=int(nearby.year.max()) if len(nearby) else "None",risk=f"{curve[S.month-1]:.1f}%" if curve else "Unavailable",index=S.month-1,month=calendar.month_name[S.month],curve=curve,peak=calendar.month_name[int(np.argmax(curve))+1] if curve else "Unavailable",loss=site["value"]*site["damage"]/100,actions=actions)
+    return dict(**site,history_detail=detail,zone=info.get("Zone","Not checked"),station=s.loc[idx,"name"],miles=float(distances.min()),station_lat=float(s.loc[idx,"lat"]),station_lon=float(s.loc[idx,"lon"]),years=years,local=f"{years*2}%",fires=len(nearby),latest=int(nearby.year.max()) if len(nearby) else "None",risk=f"{curve[S.month-1]:.1f}%" if curve else "Unavailable",index=S.month-1,month=calendar.month_name[S.month],curve=curve,peak=calendar.month_name[int(np.argmax(curve))+1] if curve else "Unavailable",loss=site["value"]*site["damage"]/100,actions=actions)
 
 def map_view(points,lat,lon,zoom=10,ring=False):
     layer=pdk.Layer("ScatterplotLayer",points,get_position=["lon","lat"],get_fill_color="color",get_radius=50,radius_min_pixels=5,radius_max_pixels=12,pickable=True,auto_highlight=True)
@@ -588,7 +591,7 @@ def checkout(product,site=""):
     else:st.caption("Checkout disabled · Preview")
 
 def reports():
-    banner("Property reports","Generate a two-page PDF with a seasonal chart, loss scenario, site conditions, limitations and sources.")
+    banner("Property reports","Generate a commercial assessment with historical statistics, local conditions, regional loss, building damage scenarios, continuity planning and due diligence.")
     button("Create a portfolio executive brief","Due diligence",primary=True)
     sites=S.workspace["sites"]
     items={p["id"]:p for p in sites}
@@ -604,9 +607,8 @@ def reports():
     p={**analyze(site),**county_context(site)}
     cards(("FEMA county rating" if p.get("nearby") else "Mapped hazard",p["zone"],location_label(p)),("Nearby years",p["local"],"Within five miles"),("Scenario",f"${p['loss']:,.0f}" if p["value"] else "Pending",f"{p['damage']}% damage"))
     if not p["value"]:
-        st.info("Complete the building value before generating a report.")
+        st.info("Building value is pending. You can still download the assessment; financial damage amounts will be marked unavailable.")
         button("Set building value","Property analysis",items[choice])
-        return
     title("Prepare site conditions")
     condition_disclosure()
     status=conditions.readings_summary(site)
@@ -633,11 +635,23 @@ def reports():
         if not st.checkbox("Download a report without live site conditions",key="without_conditions_"+choice):
             button("Review property","Property analysis",site)
             return
+    try:
+        # Read only the bundled county dataset. No new external lookup.
+        p["region_loss"]=us.report_region(site.get("fips") or us.locate(site["lat"],site["lon"]).get("fips"))
+    except Exception:
+        p["region_loss"]={}
+    with st.expander("Optional business continuity assumptions"):
+        st.caption("Report-only what-if inputs. No actual revenue, downtime or insurance recovery is inferred. Inputs stay in the current session and are not saved to your property.")
+        if st.checkbox("Include my own disruption assumptions",key="continuity_"+choice):
+            p["business_inputs"]={
+                "daily_revenue":st.number_input("Normal daily revenue ($)",min_value=0.,value=None,step=100.,key="daily_revenue_"+choice),
+                "closure_days":st.number_input("Assumed closure duration (days)",min_value=0,max_value=3650,value=None,key="closure_days_"+choice),
+                "daily_extra_cost":st.number_input("Incremental expense per closure day ($)",min_value=0.,value=None,step=100.,key="daily_extra_"+choice)}
     if S.uid and os.getenv("STRIPE_SECRET_KEY") and S.tier=="Preview" and choice not in S.workspace.get("paid",[]):
         if choice not in {s["id"] for s in sites}:st.info("Save this site before purchasing a report.")
         else:checkout("Report",choice)
     else:
-        st.download_button("Download property brief",report(p),file_name=f"EmberAtlas-{choice[:8]}.pdf",mime="application/pdf",type="primary")
+        st.download_button("Download commercial property assessment (PDF)",report(p),file_name=f"EmberAtlas-{choice[:8]}.pdf",mime="application/pdf",type="primary")
     button("Review property","Property analysis",site)
 
 def account():

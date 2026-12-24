@@ -34,7 +34,7 @@ def exports(rows, key, demo=False):
     b.download_button("Download all properties (CSV)", screening.csv_bytes(commercial.display_records(rows)),
                       "emberatlas-demo-screening.csv" if demo else "emberatlas-review-queue.csv",
                       "text/csv", key=key+"_csv", width="stretch")
-    st.caption("Reports include county sources and limitations. Private review notes are excluded. Only share actual property reports with authorized recipients.")
+    st.caption("Reports include exposure concentration, value coverage, damage stress tests, geographic summaries, county sources and limitations. Private review notes are excluded. Only share actual property reports with authorized recipients.")
 
 
 def demo(banner, cards, title, button, locate, county_context):

@@ -34,6 +34,11 @@ def risk():
     return read("risk").set_index("GEOID")
 
 @st.cache_data
+def report_region(fips):
+    from ember_report_stats import region_stats
+    return region_stats(risk(),fips)
+
+@st.cache_data
 def stations():
     return read("stations")
 
@@ -62,11 +67,13 @@ def fire_points(y,x):
         out.append([a["latitude"],a["longitude"],a["fire_name"] or "Unnamed",a["fire_year"],month])
     return out
 
-def local_summary(events):
+def local_summary(events,lat=None,lon=None):
     if events is None:return {"years":"—","local":"Unavailable","fires":"Unknown","latest":"Unknown","curve":[],"peak":"Unavailable"}
     years={e[3] for e in events}
     curve=[100*len({e[3] for e in events if e[4]==m})/33 for m in range(1,13)]
-    return dict(years=len(years),local=f"{len(years)/33:.1%}",fires=len(events),latest=max(years) if years else "None",curve=curve,peak=calendar.month_abbr[int(np.argmax(curve))+1] if max(curve)>0 else "None")
+    from ember_report_stats import history_detail
+    detail=history_detail([distance(lat,lon,e[0],e[1]) for e in events],[e[3] for e in events],2024) if lat is not None and lon is not None else {}
+    return dict(years=len(years),local=f"{len(years)/33:.1%}",fires=len(events),latest=max(years) if years else "None",curve=curve,peak=calendar.month_abbr[int(np.argmax(curve))+1] if max(curve)>0 else "None",history_detail=detail)
 
 def attach(site):
     try:
@@ -74,7 +81,7 @@ def attach(site):
     except (requests.RequestException,KeyError,ValueError,TypeError):
         events=None
     st.session_state["events_"+site["id"]]=events
-    return {**site,"nearby":local_summary(events)}
+    return {**site,"nearby":local_summary(events,site["lat"],site["lon"])}
 
 def analyze(site,month):
     summary=site["nearby"]

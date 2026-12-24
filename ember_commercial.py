@@ -110,6 +110,7 @@ def rows_for(sites, county_context):
         val=site.get("valuation") or {}
         row = {"id": site["id"], "name": str(site["name"]),
                "place": site.get("place") or (str(site.get("county", "Unknown")) + " County, CA" if resolved else "Unmatched"),
+               "state": site.get("state") or loc.get("state") or "",
                "rating": rating, "score": score, "value": value, "damage": damage,
                "scenario": value * damage / 100 if value is not None and damage is not None else None,
                "value_basis": (site.get("valuation") or {}).get("basis", "User or existing site") if value else "Unavailable",

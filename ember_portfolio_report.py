@@ -8,6 +8,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
 
 import ember_commercial as commercial
+from ember_report_stats import portfolio_stats, percent
 
 NAVY = colors.HexColor("#112837")
 TEAL = colors.HexColor("#036D68")
@@ -81,7 +82,33 @@ def executive_report(rows, demo=False):
                                ("VALIGN",(0,0),(-1,-1),"TOP"),("BOTTOMPADDING",(0,0),(-1,-1),6),
                                ("TOPPADDING",(0,0),(-1,-1),6)]))
         return t
-    flow += [table(dist,[400,140]), p("Source: FEMA National Risk Index, bundled county snapshot; exact release not recorded. https://hazards.fema.gov/nri/"),
+    flow += [table(dist,[400,140]), p("Source: FEMA National Risk Index, bundled county snapshot; exact release not recorded. https://hazards.fema.gov/nri/")]
+    stats=portfolio_stats(rows)
+    flow += [PageBreak(),p("Exposure and data coverage","EAHeader"),
+             p("Monetary concentration uses the available building inputs only; estimates may include user-supplied or modeled amounts. Local evidence is counted separately from county ratings."),
+             table([[p(x,"EATableHeader") for x in ("Portfolio indicator","Result","Interpretation")]]+
+                   [[p(x,"EACell") for x in r] for r in [
+                       ("Price coverage",f'{stats["priced"]}/{m["count"]} ({percent(stats["priced"],m["count"])})',"Building input present, not verified appraisal"),
+                       ("Higher county rating",f'{m["higher"]}/{m["count"]} ({percent(m["higher"],m["count"])})',"Top two FEMA rating classes"),
+                       ("Local evidence priority",f'{stats["local_count"]}/{m["count"]}',"High/very high WHP or mapped perimeter intersection"),
+                       ("Local evidence coverage",f'{stats["local_checked"]}/{m["count"]}',"At least one usable WHP or perimeter result; not a full site check"),
+                       ("Building value with local evidence priority",money(stats["local_value"]),"Available inputs only; not expected loss"),
+                       ("Higher county value share",percent(stats["high_value"],stats["total"]) if stats["high_value"] is not None and stats["total"] else "Unavailable","Share of priced portfolio, not estimated loss"),
+                       ("Top five value concentration",percent(stats["top_value"],stats["total"]) if stats["top_value"] is not None and stats["total"] else "Unavailable","Share of available building value"),
+                       ("Open reviews / completed checks",f'{stats["open"]} open / {stats["checks_complete"]} all 4',"User-marked review steps, not independently certified")]], [190,135,215]),
+             p("Uniform building damage stress tests","EASection"),
+             table([[p(x,"EATableHeader") for x in ("Assumed damage","Gross impact on priced sites","Scope")]]+
+                   [[p(f"{d}%","EACell"),p(money(stats["total"]*d/100 if stats["total"] is not None else None),"EACell"),
+                     p(f'{stats["priced"]} priced sites',"EACell")] for d in (10,25,50,100)],[140,230,170]),
+             p("Uniform stress test applies the same assumed fraction to all available building values. No probability, correlated fire-event model, contents, interruption or insurance coverage is included."),
+             PageBreak(),p("Geographic and asset concentration","EAHeader"),
+             p("States are based on saved state codes. Missing states appear as Unknown. Higher-rated sites use county context only."),
+             table([[p(x,"EATableHeader") for x in ("State","Sites","Higher rated","Priced","Building value")]]+
+                   [[p(x,"EACell") for x in (state,g["count"],g["higher"],g["priced"],money(g["value"]))]
+                    for state,g in sorted(stats["groups"].items())],[100,70,100,70,200]),
+             p("Largest building inputs (up to five)","EASection"),
+             table([[p(x,"EATableHeader") for x in ("Property / county","Building value","Share of priced value")]]+
+                   [[p(r["name"]+" / "+r["place"],"EACell"),p(money(r["value"]),"EACell"),p(percent(r["value"],stats["total"]),"EACell")] for r in stats["top"]],[270,140,130]) if stats["top"] else p("No usable building inputs."),
              PageBreak(), p("Property review queue", "EAHeader"),
              p("Up to 12 sites shown in workflow order: open reviews with missing inputs first, then local mapped evidence, higher-rated counties, and other locations. The order is not a parcel risk ranking. Export CSV for all properties. Review status is a user attestation, not verified by EmberAtlas."),
              p(f"Showing {min(12,len(rows))} of {len(rows)} properties.", "EABody")]
