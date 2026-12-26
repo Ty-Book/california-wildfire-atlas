@@ -331,6 +331,44 @@ def fetch_site_conditions(site):
 def condition_disclosure():
     st.caption("Optional checks send site coordinates to the National Weather Service, US Drought Monitor (ArcGIS), AWS terrain tiles, the configured USGS/MRLC land-cover service, USFS hazard imagery and NIFC historical perimeter service. CAL FIRE mapped local hazard zones are queried only in California. Source coverage and availability vary.")
 
+def property_hazards(site):
+    import hazard_view as view
+    import hazards as h
+
+    title("FEMA · 18 natural hazards")
+    if not h.PATH.exists():
+        st.info("County data is unavailable here. Open All hazards to request FEMA data.")
+        button("Open All hazards","All hazards",key="open_fema_screen")
+        return
+    try:
+        data=view.snapshot(h.PATH.stat().st_mtime_ns)
+        status=h.PATH.with_suffix(".status.json")
+        if status.exists() and h.u.read_json(status)["status"]=="Failed":
+            st.warning("Latest FEMA refresh failed. Showing the previous snapshot.")
+        code=site.get("fips") or us.locate(site["lat"],site["lon"])["fips"]
+        table=us.risk()
+        row=table.loc[code]
+        values=data["rows"][code]
+        if (data["source"]!=h.u.NRI or data["fields"]!=h.FIELDS or
+                set(values)!=set(h.HAZARDS) or len(values)!=18):
+            raise ValueError("Incomplete FEMA snapshot")
+        frame=pd.DataFrame([[name,*values[k]] for k,name in h.HAZARDS.items()],
+                           columns=["Hazard",*view.COLUMNS])
+        meta=f'FEMA National Risk Index | {data["version"]} | Checked {data["checked"]} | {h.u.fresh_label(data["checked"],36)}'
+    except Exception:
+        st.warning("Could not verify FEMA coverage for this location. Check the county in All hazards.")
+        return
+    label=f"{row.NAMELSAD}, {row.STUSPS} ({code})"
+    high=frame.Rating.isin(h.HIGH)
+    st.write(f"{label} · {frame.Rating.isin(h.RATED).sum()} of 18 rated")
+    if high.any():
+        st.write("Relatively high or very high · "+", ".join(frame.loc[high,"Hazard"]))
+    st.caption(view.NOTE+" Confirm the county for approximate locations.")
+    with st.expander("View all 18 ratings and download county PDF or CSV"):
+        st.caption(meta)
+        view.export(frame.sort_values("Score",ascending=False),label,meta,
+                    [view.NOTE,view.UNITS,"Unrated hazards do not imply zero risk."],"county-"+str(code))
+
 def property_page():
     banner("Property analysis","Start with an address, enter map coordinates or explore an example site.","01    /    Site screening")
     st.caption("Analyzing an address or point sends coordinates to the US Forest Service, FEMA footprint service, USACE National Structure Inventory and, in Los Angeles County, the assessor. "+("Matched street addresses also go to RentCast." if os.getenv("RENTCAST_API_KEY") and os.getenv("RENTCAST_ENABLE_PAID_LOOKUPS")=="yes" else ""))
@@ -389,6 +427,7 @@ def property_page():
         p=analyze(site)
         cards(("Mapped hazard",p["zone"],"Check adopted local maps"),("Nearby history",p["local"],f"{p['years']} of 50 years"),(p["month"]+" county",p["risk"],"Estimated recurrence"),("Nearest station",f"{p['miles']:.1f} mi","Straight-line distance"))
         st.caption("Nearby history is the share of years with a fire center within five miles. County recurrence covers the entire county. Neither value estimates building damage probability.")
+    property_hazards(site)
     a,b=st.columns([1.2,1])
     with a:
         asset_map(p)
@@ -682,6 +721,7 @@ def reports():
     if not p["value"]:
         st.info("Building value is pending. You can still download the assessment; financial damage amounts will be marked unavailable.")
         button("Set building value","Property analysis",items[choice])
+    property_hazards(site)
     title("Prepare site conditions")
     condition_disclosure()
     status=conditions.readings_summary(site)
