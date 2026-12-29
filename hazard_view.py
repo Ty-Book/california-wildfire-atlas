@@ -17,35 +17,39 @@ def first_snapshot():
     return h.validate(*h.download())
 
 def brief(frame, title, source, notes):
-    from reportlab.pdfgen.canvas import Canvas
-    from reportlab.lib.pagesizes import landscape,letter
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import landscape, letter
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, LongTable, TableStyle
+    from xml.sax.saxutils import escape
     buf=io.BytesIO()
-    pdf=Canvas(buf,pagesize=landscape(letter))
-    pdf.setFillColorRGB(.06,.16,.22)
-    pdf.rect(0,525,792,87,fill=1,stroke=0)
-    pdf.setFillColorRGB(1,1,1)
-    pdf.setFont("Helvetica-Bold",19)
-    pdf.drawString(26,574,"HazardScope   /   "+title)
-    pdf.setFont("Helvetica",10)
-    pdf.drawString(26,546,source)
-    widths=([95,104,44,53,67,89,89,100,85] if len(frame.columns)==9 else [125,48,48,120,105,110,155])
-    headers=["Hazard","Rating","Score","Events","Ann. freq.","Total EAL $","Building EAL $","Exposed bldgs $","Ag. EAL $"] if len(widths)==9 else frame.columns
-    for i,row in enumerate([headers,*frame.itertuples(index=False,name=None)]):
-        y=500-i*20
-        pdf.setFillColorRGB(*((.87,.93,.95) if i%2==0 else (1,1,1)))
-        pdf.rect(20,y-6,752,20,fill=1,stroke=0)
-        pdf.setFillColorRGB(.06,.16,.22)
-        x=26
-        for value,w in zip(row,widths):
-            label="-" if pd.isna(value) else str(value) if isinstance(value,str) else (format(value,",.2f") if abs(value)>=1 else format(value,".5g"))
-            font="Helvetica" if i else "Helvetica-Bold"
-            pdf.setFont(font,min(8.5,(w-4)/max(1,pdf.stringWidth(label,font,1))))
-            pdf.drawString(x,y,label)
-            x+=w
-    pdf.setFont("Helvetica",9)
-    for i,line in enumerate([*notes,"Source: "+h.u.NRI]):
-        pdf.drawString(26,109-i*16,line)
-    pdf.save()
+    doc=SimpleDocTemplate(buf,pagesize=landscape(letter),leftMargin=24,rightMargin=24,
+                          topMargin=28,bottomMargin=32)
+    styles=getSampleStyleSheet()
+    cell=ParagraphStyle("Cell",fontName="Helvetica",fontSize=8,leading=10,splitLongWords=True)
+    head=ParagraphStyle("Header",parent=cell,fontName="Helvetica-Bold",textColor=colors.white)
+    def para(value,style=cell):
+        return Paragraph(escape(str(value)),style)
+    def fmt(value):
+        if pd.isna(value):return "Unavailable"
+        if isinstance(value,str):return value
+        return format(value,",.2f") if abs(value)>=1 else format(value,".5g")
+    story=[para("HazardScope / "+title,styles["Title"]),para(source,styles["Normal"]),Spacer(1,12)]
+    headers=[para(c,head) for c in frame.columns]
+    rows=[headers]+[[para(fmt(v)) for v in row] for row in frame.itertuples(index=False,name=None)]
+    if len(headers):
+        table=LongTable(rows,colWidths=[doc.width/len(headers)]*len(headers),repeatRows=1)
+        table.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#173747")),
+            ("ROWBACKGROUNDS",(0,1),(-1,-1),[colors.white,colors.HexColor("#edf3f5")]),
+            ("VALIGN",(0,0),(-1,-1),"TOP"),("BOTTOMPADDING",(0,0),(-1,-1),6)]))
+        story.append(table)
+    story.extend([Spacer(1,12),para("Sources and limitations",styles["Heading2"])])
+    story.extend(para(line,styles["Normal"]) for line in [*notes,"Source: "+h.u.NRI])
+    def footer(canvas,document):
+        canvas.setFont("Helvetica",8)
+        canvas.drawString(24,16,"HazardScope | County screening, not property loss prediction")
+        canvas.drawRightString(768,16,f"Page {document.page}")
+    doc.build(story,onFirstPage=footer,onLaterPages=footer)
     return buf.getvalue()
 
 def export(frame,label,meta,notes,key):
